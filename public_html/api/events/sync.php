@@ -17,7 +17,7 @@ $progress = isset($payload['progress']) && is_array($payload['progress']) ? $pay
 try {
     legion_mb_sync_progress($pdo, $playerId, $profile, $progress);
 } catch (Exception $e) {
-    legion_mb_fail(500, 'Синхронизация не удалась');
+    legion_mb_fail(500, 'Синхронизация не удалась: ' . $e->getMessage());
 }
 
 if (!empty($payload['run']) && is_array($payload['run'])) {

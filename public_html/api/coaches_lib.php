@@ -6,7 +6,7 @@ require_once __DIR__ . '/pilot_db_lib.php';
 function legion_coaches_reserved_slugs() {
     return array(
         'admin', 'api', 'athlete', 'css', 'diagnostics', 'images', 'js', 'pilot-demo',
-        'rating-info', 'about', 'club', 'coach', 'training', 'public_html',
+        'rating-info', 'about', 'club', 'coach', 'training', 'public_html', 'game', 'events',
     );
 }
 
@@ -479,7 +479,17 @@ function legion_coaches_create($name, $password, $options = array()) {
         throw $e;
     }
 
-    $files = legion_coach_provision_files($slug);
+    $files = null;
+    try {
+        $files = legion_coach_provision_files($slug);
+    } catch (Exception $e) {
+        throw new RuntimeException(
+            'Тренер сохранён в базе (' . $slug . '), но страницу создать не удалось: ' . $e->getMessage()
+            . '. Откройте диагностику или снова сохраните тренера в админке — файлы создадутся повторно.',
+            0,
+            $e
+        );
+    }
     legion_coaches_invalidate_cache();
 
     return array(

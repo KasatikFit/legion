@@ -607,12 +607,22 @@ function legion_diagnostics_run() {
 
         $pagePath = $root . '/' . $slug . '/index.php';
         if (!is_file($pagePath)) {
-            $coachItems[] = array(
-                'name' => $coach['name'] . ' — страница /' . $slug . '/',
-                'status' => 'error',
-                'detail' => 'нет ' . $slug . '/index.php',
-            );
-            continue;
+            $repairDetail = '';
+            try {
+                require_once __DIR__ . '/coaches_lib.php';
+                legion_coach_provision_files($slug);
+            } catch (Exception $e) {
+                $repairDetail = $e->getMessage();
+            }
+            if (!is_file($pagePath)) {
+                $coachItems[] = array(
+                    'name' => $coach['name'] . ' — страница /' . $slug . '/',
+                    'status' => 'error',
+                    'detail' => 'нет ' . $slug . '/index.php'
+                        . ($repairDetail !== '' ? ' · автосоздание: ' . $repairDetail : ' · нет прав на запись в public_html'),
+                );
+                continue;
+            }
         }
 
         if (legion_coach_uses_mysql($slug)) {

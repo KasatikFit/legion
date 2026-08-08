@@ -2473,8 +2473,8 @@ const LegionCore = {
         if (!name) return;
         const athlete = this.state.athletesData.find(a => a.name === name);
         if (athlete) {
-            if (typeof window.openAthleteModal === 'function') {
-                window.openAthleteModal(name);
+        if (typeof window.openAthleteModal === 'function') {
+            window.openAthleteModal(name);
             }
             return;
         }

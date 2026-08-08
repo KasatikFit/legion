@@ -11,13 +11,19 @@ CREATE TABLE IF NOT EXISTS legion_mb_players (
     display_name VARCHAR(40) NOT NULL DEFAULT '',
     streak_days INT UNSIGNED NOT NULL DEFAULT 0,
     lifetime_reps INT UNSIGNED NOT NULL DEFAULT 0,
+    lifetime_pushup_reps INT UNSIGNED NOT NULL DEFAULT 0,
+    lifetime_squat_reps INT UNSIGNED NOT NULL DEFAULT 0,
+    coins INT UNSIGNED NOT NULL DEFAULT 0,
+    gems INT UNSIGNED NOT NULL DEFAULT 0,
     last_active_day CHAR(10) NOT NULL DEFAULT '',
     banners_cleared TINYINT UNSIGNED NOT NULL DEFAULT 0,
     challenges_cleared TINYINT UNSIGNED NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_legion_mb_players_nickname (nickname),
-    KEY idx_legion_mb_players_leaderboard (banners_cleared, lifetime_reps)
+    KEY idx_legion_mb_players_leaderboard (lifetime_reps),
+    KEY idx_legion_mb_players_lb_pushup (lifetime_pushup_reps),
+    KEY idx_legion_mb_players_lb_squat (lifetime_squat_reps)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS legion_mb_sessions (
@@ -39,7 +45,7 @@ CREATE TABLE IF NOT EXISTS legion_mb_level_clears (
     total_reps INT UNSIGNED NOT NULL DEFAULT 0,
     exercise VARCHAR(32) NOT NULL DEFAULT 'pushup',
     cleared_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_legion_mb_level (player_id, level_id),
+    UNIQUE KEY uq_legion_mb_level_ex (player_id, level_id, exercise),
     CONSTRAINT fk_legion_mb_level_player FOREIGN KEY (player_id)
         REFERENCES legion_mb_players (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -2,7 +2,7 @@
 /**
  * Навигация сайта (две строки на публичных страницах).
  *
- * $legionNavActive — club | coach | training | rating-info | about | events | diagnostics | admin
+ * $legionNavActive — club | coach | training | rating-info | about | game | events | diagnostics | admin
  * $legionNavCoachSlug — slug текущей группы
  * $legionNavExtraLinks — доп. ссылки (диагностика)
  * $legionNavMode — site | admin | diagnostics
@@ -37,6 +37,26 @@ if (!function_exists('legion_site_nav_disabled')) {
         echo $safeLabel;
         echo '<span class="legion-site-nav__soon">скоро</span>';
         echo '</span>';
+    }
+}
+
+if (!function_exists('legion_site_nav_link_badge')) {
+    function legion_site_nav_link_badge($href, $label, $badge, $isActive, $badgeClass = 'legion-site-nav__beta') {
+        $class = 'legion-site-nav__link' . ($isActive ? ' is-active' : '');
+        $safeLabel = htmlspecialchars((string) $label, ENT_QUOTES, 'UTF-8');
+        $safeBadge = htmlspecialchars((string) $badge, ENT_QUOTES, 'UTF-8');
+        $safeBadgeClass = htmlspecialchars((string) $badgeClass, ENT_QUOTES, 'UTF-8');
+        if ($isActive) {
+            echo '<span class="' . $class . '" aria-current="page">';
+            echo $safeLabel;
+            echo '<span class="' . $safeBadgeClass . '">' . $safeBadge . '</span>';
+            echo '</span>';
+            return;
+        }
+        echo '<a href="' . htmlspecialchars((string) $href, ENT_QUOTES, 'UTF-8') . '" class="' . $class . '">';
+        echo $safeLabel;
+        echo '<span class="' . $safeBadgeClass . '">' . $safeBadge . '</span>';
+        echo '</a>';
     }
 }
 
@@ -86,6 +106,7 @@ if ($legionNavCoachSlug !== '') {
     <div class="legion-site-nav__primary">
         <?php legion_site_nav_link('/', 'Общий рейтинг', $legionNavActive === 'club'); ?>
         <?php legion_site_nav_link($ratingInfoHref, 'О системе рейтинга', $legionNavActive === 'rating-info'); ?>
+        <?php legion_site_nav_link_badge('/game/', 'Игра', 'beta', $legionNavActive === 'game'); ?>
         <?php legion_site_nav_link($aboutHref, 'О нас', $legionNavActive === 'about'); ?>
         <?php legion_site_nav_disabled('События'); ?>
     </div>
