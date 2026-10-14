@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.LegionSily.Tv" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#E8C478</item>
+        <item name="colorPrimaryVariant">#C48A4A</item>
+        <item name="colorOnPrimary">#1A140E</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">#101010</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>
