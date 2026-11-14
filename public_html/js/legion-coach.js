@@ -1,5 +1,5 @@
 /**
- * Страница тренера: элита, ротация, рейтинг группы.
+ * Страница тренера: элита (живой топ-10), рейтинг группы.
  * Инициализация: <body data-legion-page="coach" data-coach-slug="yakutin">
  */
 const LegionCoachPage = {
@@ -7,8 +7,6 @@ const LegionCoachPage = {
     coachAthletes: [],
     coachSorted: [],
     coachBenchmark: null,
-    serverElite: [],
-    serverLastRotationMonth: null,
     lastResultsScope: null,
 
     init() {
@@ -45,7 +43,6 @@ const LegionCoachPage = {
                 window.openCoachModal();
             }
         });
-        this.updateRotationPanelInfo();
         this.startPage();
     },
 
@@ -79,172 +76,38 @@ const LegionCoachPage = {
         window.switchTab = (tab) => self.switchTab(tab);
         window.openAthleteModal = (name, coachSlug) => self.openAthleteModal(name, coachSlug);
         window.openCoachModal = () => self.openCoachModal();
-        window.rotateLeagues = () => self.rotateLeagues(false);
     },
 
     async onLoad() {
         await this.loadRating();
     },
 
-    // ---------- Элита (API) ----------
-
-    async loadEliteFromServer() {
-        const { API } = LegionConfig;
-        try {
-            const resp = await LegionCore.fetchApi(`${API.eliteLoad}?scope=${this.coach.slug}`);
-            if (resp.ok) {
-                const data = await resp.json();
-                this.serverElite = Array.isArray(data.elite) ? data.elite : [];
-                this.serverLastRotationMonth = data.lastRotationMonth || null;
-            } else {
-                this.serverElite = [];
-                this.serverLastRotationMonth = null;
-            }
-        } catch (e) {
-            console.warn('Ошибка загрузки элиты:', e);
-            this.serverElite = [];
-            this.serverLastRotationMonth = null;
-        }
+    /** Текущий топ-10 группы по сумме очков — без ожидания месяца. */
+    getElite() {
+        return (this.coachSorted || []).slice(0, 10).map(a => a.name);
     },
 
-    async saveEliteToServer() {
-        const { API } = LegionConfig;
+    async syncLiveEliteToServer() {
+        if (!this.coach || !this.coach.slug) return;
+        const elite = this.getElite();
+        const API = LegionConfig.API || {};
+        if (!API.eliteSave) return;
         try {
             await fetch(API.eliteSave, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     scope: this.coach.slug,
-                    elite: this.serverElite,
-                    lastRotationMonth: this.serverLastRotationMonth
+                    elite,
+                    lastRotationMonth: null
                 })
             });
         } catch (e) {
-            console.warn('Ошибка сохранения элиты:', e);
+            console.warn('Не удалось сохранить актуальный топ-10 элиты:', e);
         }
     },
 
-    getElite() {
-        return this.serverElite;
-    },
-
-    setElite(list) {
-        this.serverElite = list;
-        this.saveEliteToServer();
-        this.updateRotationPanelInfo();
-    },
-
-    getLastRotationMonth() {
-        return this.serverLastRotationMonth;
-    },
-
-    setLastRotationMonth(month) {
-        this.serverLastRotationMonth = month;
-        this.saveEliteToServer();
-        this.updateRotationPanelInfo();
-    },
-
-    async migrateEliteFromLocalStorage() {
-        if (this.serverElite.length > 0) return;
-        const slug = this.coach.slug;
-        const localElite = localStorage.getItem(`${slug}Elite`);
-        const localMonth = localStorage.getItem(`${slug}LastRotationMonth`);
-        if (!localElite && !localMonth) return;
-        try {
-            if (localElite) {
-                const parsed = JSON.parse(localElite);
-                if (Array.isArray(parsed) && parsed.length > 0) this.serverElite = parsed;
-            }
-            if (localMonth) this.serverLastRotationMonth = localMonth;
-            if (this.serverElite.length > 0 || this.serverLastRotationMonth) {
-                await this.saveEliteToServer();
-            }
-            localStorage.removeItem(`${slug}Elite`);
-            localStorage.removeItem(`${slug}LastRotationMonth`);
-        } catch (e) {
-            console.warn('Ошибка миграции элиты:', e);
-        }
-    },
-
-    async verifyRotationPassword(password) {
-        return LegionCore.verifyRotationPassword(password);
-    },
-
-    formatRotationMonth(ym) {
-        if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return null;
-        const [year, month] = ym.split('-').map(Number);
-        const names = [
-            'январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
-            'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'
-        ];
-        if (month < 1 || month > 12) return null;
-        return `${names[month - 1]} ${year}`;
-    },
-
-    formatNextRotationDate(ym) {
-        let nextYear;
-        let nextMonth;
-        if (ym && /^\d{4}-\d{2}$/.test(ym)) {
-            const [year, month] = ym.split('-').map(Number);
-            nextMonth = month === 12 ? 1 : month + 1;
-            nextYear = month === 12 ? year + 1 : year;
-        } else {
-            const now = new Date();
-            nextMonth = now.getMonth() + 2;
-            nextYear = now.getFullYear();
-            while (nextMonth > 12) {
-                nextMonth -= 12;
-                nextYear += 1;
-            }
-        }
-        return `1 ${this.getMonthNameGenitive(nextMonth)} ${nextYear}`;
-    },
-
-    getMonthNameGenitive(month) {
-        const names = [
-            'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
-            'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
-        ];
-        return names[month - 1] || '';
-    },
-
-    updateRotationPanelInfo() {
-        const statusEl = document.getElementById('rotation-status');
-        if (!statusEl) return;
-
-        try {
-            const lastMonth = this.getLastRotationMonth();
-            const currentMonth = new Date().toISOString().slice(0, 7);
-            const lastLabel = this.formatRotationMonth(lastMonth);
-            const nextDate = this.formatNextRotationDate(lastMonth);
-            const eliteCount = this.getElite().length;
-
-            let autoLine = `Следующая автоматическая ротация: <strong>${nextDate}</strong> (начало месяца).`;
-            if (lastMonth && currentMonth > lastMonth) {
-                autoLine = 'Наступил новый месяц — <strong>автоматическая ротация выполняется при загрузке страницы</strong>.';
-            }
-
-            statusEl.innerHTML = `
-                <p class="rotation-status-line">Последняя ротация: <strong>${lastLabel || 'ещё не проводилась'}</strong></p>
-                <p class="rotation-status-line">${autoLine}</p>
-                <p class="rotation-status-line">Текущая элита: <strong>${eliteCount}</strong> спортсменов (топ-10 по баллам в группе).</p>
-            `;
-        } catch (e) {
-            console.warn('Ошибка обновления панели ротации:', e);
-        }
-    },
-
-    getRotationPasswordInput() {
-        const input = document.getElementById('rotation-password');
-        return input ? String(input.value || '').trim() : '';
-    },
-
-    clearRotationPasswordInput() {
-        const input = document.getElementById('rotation-password');
-        if (input) input.value = '';
-    },
-
-    // ---------- Загрузка данных ----------
+    // ---------- Загрузка рейтинга ----------
 
     filterCoachAthletes(athletesData) {
         const slug = this.coach.slug;
@@ -341,10 +204,6 @@ const LegionCoachPage = {
 
             LegionCore.initExerciseSorted(this.coachAthletes);
 
-            if (this.getElite().length === 0 && this.coachSorted.length > 0) {
-                this.serverElite = this.coachSorted.slice(0, 10).map(a => a.name);
-            }
-
             try {
                 await LegionCore.refreshClubOverallRanks();
             } catch (rankErr) {
@@ -373,7 +232,8 @@ const LegionCoachPage = {
 
             LegionCore.state.athletesData = athletesData;
             LegionCore.applyRankData(rankData, athletesData);
-            LegionCore.calculateAllRatings(athletesData);
+            // Общие места клуба — процентиль; ниже группу пересчитаем place-схемой.
+            LegionCore.calculateAllRatings(athletesData, { mode: 'percentile' });
             LegionCore.state.overallSorted = LegionCore.sortByTotal([...athletesData]);
             LegionCore.state.overallSorted.forEach((a, idx) => {
                 a.pointsRank = idx + 1;
@@ -399,10 +259,6 @@ const LegionCoachPage = {
 
             LegionCore.initExerciseSorted(this.coachAthletes);
 
-            if (this.getElite().length === 0 && this.coachSorted.length > 0) {
-                this.serverElite = this.coachSorted.slice(0, 10).map(a => a.name);
-            }
-
             LegionCore.updateAllAchievements();
             this.renderCurrentTab();
 
@@ -415,14 +271,10 @@ const LegionCoachPage = {
 
     async syncBackgroundData(athletesData) {
         await Promise.allSettled([
-            this.loadEliteFromServer(),
             LegionCore.loadRankHistoryFromServer(),
-            LegionCore.loadSnapshotMetaFromServer()
-        ]);
-
-        await Promise.allSettled([
+            LegionCore.loadSnapshotMetaFromServer(),
             LegionCore.migrateAchievementsFromLocalStorage(),
-            this.migrateEliteFromLocalStorage()
+            this.syncLiveEliteToServer()
         ]);
 
         if (this.coach.storage === 'mysql') {
@@ -433,29 +285,12 @@ const LegionCoachPage = {
             }
         }
 
-        if (this.getElite().length === 0 && this.coachSorted.length > 0) {
-            this.setElite(this.coachSorted.slice(0, 10).map(a => a.name));
-            this.setLastRotationMonth(new Date().toISOString().slice(0, 7));
-        } else if (!this.getLastRotationMonth()) {
-            this.setLastRotationMonth(new Date().toISOString().slice(0, 7));
-        }
-
         LegionCore.updateAllAchievements();
         this.renderCurrentTab();
-        this.updateRotationPanelInfo();
-        LegionCore.refreshOpenAthleteModal();
-
-        try {
-            await this.checkAutoRotation();
-        } catch (e) {
-            console.warn('Ошибка автоматической ротации:', e);
-        }
-
-        this.updateRotationPanelInfo();
         LegionCore.refreshOpenAthleteModal();
     },
 
-    // ---------- Ротация ----------
+    // ---------- Лиги (живой топ-10) ----------
 
     getLeaguesFromData() {
         const eliteNames = this.getElite();
@@ -464,77 +299,6 @@ const LegionCoachPage = {
             elite: eliteNames.filter(n => allNames.includes(n)),
             amateur: allNames.filter(n => !eliteNames.includes(n))
         };
-    },
-
-    checkAutoRotation() {
-        const lastMonth = this.getLastRotationMonth();
-        const currentMonth = new Date().toISOString().slice(0, 7);
-        if (!lastMonth) {
-            return this.setLastRotationMonth(currentMonth);
-        }
-        if (currentMonth > lastMonth) {
-            return this.rotateLeagues(true);
-        }
-        return Promise.resolve();
-    },
-
-    async rotateLeagues(bypassPassword = false) {
-        if (!bypassPassword) {
-            let password = this.getRotationPasswordInput();
-            if (!password) {
-                password = prompt('Введите пароль для ручной ротации:');
-            }
-            if (!password) return;
-            const valid = await this.verifyRotationPassword(password);
-            if (!valid) {
-                alert('Неверный пароль!');
-                return;
-            }
-            this.clearRotationPasswordInput();
-        }
-        if (this.coachSorted.length === 0) {
-            alert('Сначала загрузите рейтинг!');
-            return;
-        }
-
-        LegionCore.setRotationBusy(true);
-        try {
-            const prevElite = this.getElite();
-            const currentMonth = new Date().toISOString().slice(0, 7);
-
-            if (prevElite.length === 0) {
-                const newElite = this.coachSorted.slice(0, 10).map(a => a.name);
-                this.setElite(newElite);
-                this.setLastRotationMonth(currentMonth);
-                this.renderCurrentTab();
-                this.updateRotationPanelInfo();
-                LegionCore.renderRotationLog([], [], newElite, {
-                    out: 'Вылетели из элиты',
-                    up: 'Поднялись в элиту',
-                    members: 'Новый состав элиты'
-                });
-                return;
-            }
-
-            const { list: finalElite, out, up } = LegionCore.computeEliteRotation(
-                prevElite,
-                this.coachSorted,
-                7,
-                10
-            );
-
-            this.setElite(finalElite);
-            this.setLastRotationMonth(currentMonth);
-            this.renderCurrentTab();
-            this.updateRotationPanelInfo();
-            LegionCore.renderRotationLog(out, up, finalElite, {
-                out: 'Вылетели из элиты',
-                up: 'Поднялись в элиту',
-                members: 'Новый состав элиты'
-            });
-        } finally {
-            LegionCore.setRotationBusy(false);
-        }
     },
 
     // ---------- Отображение ----------
@@ -570,6 +334,26 @@ const LegionCoachPage = {
                         this.buildCoachBenchmarkOverall() +
                         '<br>' +
                         this.buildLeagueTable(amateurAthletes, 'Любители', elite);
+                }
+                break;
+            }
+            case 'ranks': {
+                try {
+                    const ranked = LegionCore.assignClubRankPlaces(
+                        LegionCore.sortAthletesByClubRank(filteredCoach)
+                    );
+                    matchCount = ranked.length;
+                    if (LegionCore.state.searchQuery && ranked.length === 0) {
+                        html = '<p class="note">Никого не найдено. Попробуйте другое имя.</p>';
+                    } else if (typeof this.buildRanksTable !== 'function') {
+                        console.error('LegionCoachPage.buildRanksTable отсутствует — залейте актуальный js/legion-coach.js');
+                        html = '<p class="error">Вкладка «Ранги» недоступна: обновите js/legion-coach.js на сервере.</p>';
+                    } else {
+                        html = this.buildRanksTable(ranked, elite);
+                    }
+                } catch (ranksErr) {
+                    console.error('Ошибка вкладки «Ранги»:', ranksErr);
+                    html = `<p class="error">Не удалось построить таблицу рангов: ${LegionCore.escapeHtml(ranksErr.message || ranksErr)}</p>`;
                 }
                 break;
             }
@@ -651,6 +435,29 @@ const LegionCoachPage = {
         return html;
     },
 
+    /** Единый список по рангам: место без баллов, ничьи — одинаковое место. */
+    buildRanksTable(rankedRows, eliteList) {
+        if (!rankedRows || rankedRows.length === 0) {
+            return LegionCore.state.searchQuery
+                ? '<h2>Ранги</h2><p class="note">Никого не найдено.</p>'
+                : '<h2>Ранги</h2><p>Нет участников.</p>';
+        }
+        const slug = this.coach && this.coach.slug;
+        let html = '<h2>Ранги</h2><div class="table-wrap"><table class="rating-table rating-table-ranks">';
+        html += '<tr><th>Место</th><th>ФИО</th><th>Ранг</th></tr>';
+        rankedRows.forEach((row) => {
+            const a = row.athlete;
+            const cellClass = LegionCore.getCellClass(row.place);
+            html += `<tr>
+                <td class="${cellClass}"><strong>${row.place}</strong></td>
+                <td>${this.getAthleteNameDisplay(a.name, eliteList)}</td>
+                <td>${LegionCore.formatRankDisplay(a.name, a.coachSlug || slug)}</td>
+            </tr>`;
+        });
+        html += '</table></div>';
+        return html;
+    },
+
     buildExerciseTable(sortedArray, exKey, exName, eliteList) {
         if (sortedArray.length === 0) {
             return LegionCore.state.searchQuery
@@ -716,7 +523,7 @@ const LegionCoachPage = {
         ) || (LegionCore.state.athletesData || []).find((a) => a.name === name);
         if (!athlete) return;
 
-        LegionCore.setOpenAthlete(name);
+        LegionCore.setOpenAthlete(name, athlete.coachSlug);
         LegionCore.setAthleteModalRanksRowVisible(true);
 
         const eliteList = this.getElite();
@@ -734,7 +541,7 @@ const LegionCoachPage = {
             : name;
         LegionCore.fillAthleteModalAge(athlete);
         document.getElementById('modal-league').innerHTML = isElite
-            ? `${LegionConfig.ELITE_ICON} Элита`
+            ? `${LegionConfig.ELITE_ICON} Элита (топ-10)`
             : 'Любители';
         document.getElementById('modal-rank-coach').textContent = coachRank;
         document.getElementById('modal-rank-overall').textContent = overallRank;
@@ -762,7 +569,7 @@ const LegionCoachPage = {
         const name = coach.name;
         const clubRank = LegionCore.getClubRank(name, slug);
 
-        LegionCore.setOpenAthlete(name);
+        LegionCore.setOpenAthlete(name, slug);
         LegionCore.setAthleteModalRanksRowVisible(false);
 
         LegionUI.applyPhotoFrame(document.getElementById('modal-photo-frame'), clubRank, false, false);

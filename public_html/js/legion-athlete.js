@@ -84,7 +84,7 @@ const LegionAthletePage = {
         const { athletes, rankData } = await LegionCore.loadPageData();
         LegionCore.state.athletesData = athletes;
         LegionCore.applyRankData(rankData, athletes);
-        LegionCore.calculateAllRatings(athletes);
+        LegionCore.calculateAllRatings(athletes, { mode: 'percentile' });
         const overallMap = LegionCore.buildClubOverallRankMap(athletes);
         LegionCore.state.clubOverallRankMap = overallMap;
         LegionCore.applyClubOverallRanks(athletes, overallMap);
@@ -107,6 +107,9 @@ const LegionAthletePage = {
         document.title = `${athlete.name} — Легион Силы`;
         root.innerHTML = this.buildProfileHtml(athlete);
         this.applyPhotoFrame(athlete);
+        if (typeof LegionAthletePrint !== 'undefined') {
+            LegionAthletePrint.bindProfileButton(athlete);
+        }
         if (typeof LegionUI !== 'undefined' && LegionUI.applyRatingRowEntrance) {
             LegionUI.applyRatingRowEntrance(root, 'profile', { force: true });
         }
@@ -177,7 +180,7 @@ const LegionAthletePage = {
         const coachRank = this.getCoachRank(athlete);
         const overallRank = LegionCore.getClubOverallRank(athlete);
         const isElite = this.isClubElite(athlete);
-        const photoSrc = LegionCore.getAthletePhotoSrc(athlete.photo);
+        const photoSrc = LegionCore.getAthletePhotoSrc(athlete);
 
         const nameHtml = LegionCore.escapeHtml(name);
         const ageLabel = LegionCore.formatAthleteAge(athlete);
@@ -214,6 +217,9 @@ const LegionAthletePage = {
                         <strong>Место у тренера:</strong> ${coachRank} |
                         <strong>Общее место:</strong> ${overallRank}
                     </p>
+                    <div class="athlete-profile-actions no-print">
+                        <button type="button" id="athlete-profile-print-btn" class="athlete-modal-card-btn athlete-modal-card-btn--print">Печать карточки</button>
+                    </div>
                     ${goalHtml}
                 </header>
 
@@ -257,7 +263,7 @@ const LegionAthletePage = {
         LegionUI.applyPhotoFrame(frame, clubRank, false, this.isClubElite(athlete));
         img.onerror = function () {
             this.onerror = null;
-            this.src = LegionCore.getAthletePhotoSrc('');
+            this.src = LegionCore.getAthletePhotoSrc(athlete);
         };
     }
 };

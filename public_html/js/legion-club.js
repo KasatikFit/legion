@@ -65,7 +65,7 @@ const LegionClubPage = {
         LegionCore.state.athletesData = athletesData;
         LegionCore.applyRankData(rankData, athletesData);
 
-        LegionCore.calculateAllRatings(athletesData);
+        LegionCore.calculateAllRatings(athletesData, { mode: 'percentile' });
         LegionCore.state.overallSorted = LegionCore.sortByTotal([...athletesData]);
         LegionCore.state.overallSorted.forEach((a, idx) => {
             a.pointsRank = idx + 1;
@@ -118,6 +118,15 @@ const LegionClubPage = {
                 matchCount = LegionCore.filterBySearch(LegionCore.state.overallSorted).length;
                 html = this.buildCombinedRating();
                 break;
+            case 'ranks': {
+                const filtered = LegionCore.filterBySearch(LegionCore.state.athletesData || []);
+                const ranked = LegionCore.assignClubRankPlaces(
+                    LegionCore.sortAthletesByClubRank(filtered)
+                );
+                matchCount = ranked.length;
+                html = this.buildRanksRating(ranked);
+                break;
+            }
             default: {
                 const exCfg = LegionConfig.EXERCISES.find(e => e.tab === tab);
                 if (exCfg) {
@@ -223,6 +232,29 @@ const LegionClubPage = {
         return html;
     },
 
+    /** Единый рейтинг по рангам клуба: без элита/легионеры, без баллов. */
+    buildRanksRating(rankedRows) {
+        if (!rankedRows || rankedRows.length === 0) {
+            return LegionCore.state.searchQuery
+                ? '<h2>Ранги</h2><p class="note">Никого не найдено. Попробуйте другое имя.</p>'
+                : '<h2>Ранги</h2><p>Нет данных.</p>';
+        }
+        let html = '<h2>Ранги</h2><div class="table-wrap"><table class="rating-table rating-table-ranks">';
+        html += '<tr><th>Место</th><th>ФИО</th><th>Ранг</th></tr>';
+        rankedRows.forEach((row) => {
+            const a = row.athlete;
+            const cellClass = LegionCore.getCellClass(row.place);
+            html += `<tr>
+                <td class="${cellClass}"><strong>${row.place}</strong></td>
+                <td>${this.getAthleteNameDisplay(a.name, { athlete: a })}</td>
+                <td>${LegionCore.formatRankDisplay(a.name, a.coachSlug)}</td>
+            </tr>`;
+        });
+        html += '</table></div>';
+        html += '<button class="print-btn no-print" onclick="window.print()">🖨️ Печать</button>';
+        return html;
+    },
+
     buildExerciseTable(sortedArray, exKey, exName) {
         if (sortedArray.length === 0) {
             return LegionCore.state.searchQuery
@@ -271,7 +303,7 @@ const LegionClubPage = {
         ) || (LegionCore.state.athletesData || []).find((a) => a.name === name);
         if (!athlete) return;
 
-        LegionCore.setOpenAthlete(name);
+        LegionCore.setOpenAthlete(name, athlete.coachSlug);
 
         const coachGroup = LegionCore.state.athletesData
             .filter(a => a.coach === athlete.coach)

@@ -3,5 +3,5 @@
  * Единая версия статики — меняйте только здесь перед деплоем.
  */
 function legion_asset_version() {
-    return 305;
+    return 307;
 }

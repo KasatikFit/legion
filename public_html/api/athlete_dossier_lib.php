@@ -9,7 +9,7 @@ function legion_report_h($value) {
 
 function legion_rank_leagues_config() {
     return array(
-        'league3Names' => array('Новобранец', 'Легионер', 'Кроссфит боевик', 'Убийца железа', 'Гладиатор', 'Машин кроссфита', 'Спецназовец', 'Неистовый', 'Безумный спартанец', 'Несущий ярость', 'Зверская мощь', 'Боевой берсерк', 'Воинственный киборг', 'Князь силы', 'Владыка', 'Верховный лорд', 'Адреналиновый монстр', 'ТИТАН', 'Император кроссфита', 'БЕССМЕРТНЫЙ'),
+        'league3Names' => array('Новобранец', 'Легионер', 'Кроссфит боевик', 'Убийца железа', 'Гладиатор', 'Машина кроссфита', 'Спецназовец', 'Неистовый', 'Безумный спартанец', 'Несущий ярость', 'Зверская мощь', 'Боевой берсерк', 'Воинственный киборг', 'Князь силы', 'Владыка', 'Верховный лорд', 'Адреналиновый монстр', 'ТИТАН', 'Император кроссфита', 'БЕССМЕРТНЫЙ'),
         'league2Names' => array('Испытующий', 'Победитель арены', 'Стальной кулак', 'Крушитель преград', 'Рубака', 'Железный охотник', 'Штормовой воин', 'Центурион', 'Несокрушимый', 'Каратель слабости', 'Громовержец', 'Воитель хаоса', 'Властелин боя', 'Яростный викинг', 'Терминатор', 'Сокрушитель стен', 'Демиург силы', 'Полководец Победы', 'Неукротимый', 'Верховный Бессмертный'),
         'league1Names' => array('Избранный', 'Преторианец', 'Стальной легат', 'Воевода', 'Вершитель', 'Пламя Олимпа', 'Разящий Гром', 'Разрушитель миров', 'Магистр Силы', 'Повелитель битвы', 'Несокрушимый колосс', 'Князь ярости', 'Дикий воитель', 'Архонт', 'Легенда легиона', 'Владыка стихий', 'Господин войны', 'Сверхчеловек', 'Царь Воинов', 'Бессмертный Повелитель'),
         'league3Exercises' => array('Отжим. 20', 'Подтяг. 3', 'Выпады 30', 'Прыжок 130см', 'Присед 50', 'Ситапы 50', 'Стойка на руках 40с', 'Вис нижний 1мин', 'Челнок 3х10 9.2с', 'Планка 3мин', 'Бёрпи 30', 'Выпрыг. 40', 'Стульчик 3мин', 'Канат 1 раз', 'Трастеры 30', 'Зашагивания 40', 'НКП 5', 'Жим лёжа 1/2 веса', 'Вис согнутые 20с', 'Скакалка 100'),
@@ -46,7 +46,26 @@ function legion_rating_points_for_rank($rank) {
     return max(0, 90 - ($rank - 3) * 2);
 }
 
-function legion_rating_calculate_all(array &$athletes) {
+/** Общий рейтинг клуба: процентиль среди сдавших (1 из N → ~100, последний → ~1). */
+function legion_rating_points_for_percentile($rank, $n) {
+    $rank = (int) $rank;
+    $n = (int) $n;
+    if ($rank < 1 || $n < 1) {
+        return 0;
+    }
+    // Минимум 1 балл у любого сдавшего (при большом N round иначе даёт 0).
+    return (int) max(1, round(100 * ($n - $rank + 1) / $n));
+}
+
+function legion_rating_normalize_mode($mode) {
+    return $mode === 'percentile' ? 'percentile' : 'place';
+}
+
+/**
+ * @param string $mode place — группа тренера; percentile — общий рейтинг клуба
+ */
+function legion_rating_calculate_all(array &$athletes, $mode = 'place') {
+    $mode = legion_rating_normalize_mode($mode);
     $keys = legion_pilot_exercise_keys();
     foreach ($athletes as &$a) {
         if (!is_array($a)) {
@@ -57,6 +76,7 @@ function legion_rating_calculate_all(array &$athletes) {
             $a[$ex . '_rank'] = 0;
         }
         $a['total'] = 0;
+        $a['ratingMode'] = $mode;
     }
     unset($a);
 
@@ -78,6 +98,7 @@ function legion_rating_calculate_all(array &$athletes) {
             return ($a['val'] < $b['val']) ? 1 : -1;
         });
 
+        $n = count($nonZero);
         $currentRank = 1;
         $prev = null;
         foreach ($nonZero as $idx => $item) {
@@ -85,7 +106,9 @@ function legion_rating_calculate_all(array &$athletes) {
                 $currentRank = $idx + 1;
             }
             $prev = $item['val'];
-            $athletes[$item['index']][$ex . '_points'] = legion_rating_points_for_rank($currentRank);
+            $athletes[$item['index']][$ex . '_points'] = ($mode === 'percentile')
+                ? legion_rating_points_for_percentile($currentRank, $n)
+                : legion_rating_points_for_rank($currentRank);
             $athletes[$item['index']][$ex . '_rank'] = $currentRank;
         }
     }
@@ -137,7 +160,7 @@ function legion_dossier_resolve_overall_rank($coachSlug, $athleteName) {
         return array('place' => null, 'total' => 0);
     }
 
-    legion_rating_calculate_all($allAthletes);
+    legion_rating_calculate_all($allAthletes, 'percentile');
     $sorted = legion_rating_sort_by_total($allAthletes);
     $norm = legion_normalize_person_name($athleteName);
     $coachSlug = legion_coach_normalize_slug($coachSlug);
@@ -335,7 +358,7 @@ function legion_dossier_load_club_athletes_rated() {
         ? $clubData['athletes']
         : array();
     if (!empty($allAthletes)) {
-        legion_rating_calculate_all($allAthletes);
+        legion_rating_calculate_all($allAthletes, 'percentile');
     }
     return $allAthletes;
 }
@@ -400,17 +423,30 @@ function legion_dossier_group_maxes(array $athletes, array $keys) {
     return $maxes;
 }
 
+/** Элита группы = текущий топ-10 по сумме очков (без месячной ротации). */
 function legion_dossier_is_elite_member($coachSlug, $athleteName) {
-    require_once __DIR__ . '/club_storage_lib.php';
+    $coachSlug = legion_coach_normalize_slug($coachSlug);
     $norm = legion_normalize_person_name($athleteName);
-    $scopes = array(legion_coach_normalize_slug($coachSlug), 'global');
-    foreach ($scopes as $scope) {
-        $data = legion_club_load_elite($scope);
-        $elite = isset($data['elite']) && is_array($data['elite']) ? $data['elite'] : array();
-        foreach ($elite as $name) {
-            if (legion_normalize_person_name($name) === $norm) {
-                return true;
-            }
+    if ($coachSlug === '' || $norm === '') {
+        return false;
+    }
+    try {
+        $data = legion_pilot_load_dataset($coachSlug);
+    } catch (Exception $e) {
+        return false;
+    }
+    $athletes = isset($data['athletes']) && is_array($data['athletes']) ? $data['athletes'] : array();
+    if (empty($athletes)) {
+        return false;
+    }
+    legion_rating_calculate_all($athletes);
+    $top = array_slice(legion_rating_sort_by_total($athletes), 0, 10);
+    foreach ($top as $row) {
+        if (!is_array($row) || empty($row['name'])) {
+            continue;
+        }
+        if (legion_normalize_person_name($row['name']) === $norm) {
+            return true;
         }
     }
     return false;

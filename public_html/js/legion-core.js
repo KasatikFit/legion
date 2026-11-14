@@ -15,6 +15,7 @@ const LegionCore = {
         coachBenchmarks: {},
         searchQuery: '',
         openAthleteName: null,
+        openAthleteCoachSlug: null,
         loadWarnings: [],
         pageDataStorage: 'sheets',
         clubOverallRankMap: null
@@ -259,7 +260,37 @@ const LegionCore = {
         return Math.max(0, 90 - (rank - 3) * 2);
     },
 
-    calculateAllRatings(dataArr) {
+    /**
+     * Общий рейтинг клуба: баллы = процентиль среди сдавших упражнение.
+     * rank 1 из N → ~100; последний → ~1–2. Группы тренеров — pointsForRank.
+     */
+    pointsForPercentile(rank, n) {
+        const N = Number(n) || 0;
+        const r = Number(rank) || 0;
+        if (r < 1 || N < 1) return 0;
+        // Минимум 1 балл у любого сдавшего (при большом N round иначе даёт 0).
+        return Math.max(1, Math.round((100 * (N - r + 1)) / N));
+    },
+
+    normalizeRatingMode(mode) {
+        return mode === 'percentile' ? 'percentile' : 'place';
+    },
+
+    pointsForRatingRank(rank, n, mode) {
+        if (this.normalizeRatingMode(mode) === 'percentile') {
+            return this.pointsForPercentile(rank, n);
+        }
+        return this.pointsForRank(rank);
+    },
+
+    /**
+     * @param {object[]} dataArr
+     * @param {{ mode?: 'place'|'percentile' }} [options]
+     *   place — рейтинг группы тренера (как раньше);
+     *   percentile — общий рейтинг клуба.
+     */
+    calculateAllRatings(dataArr, options) {
+        const mode = this.normalizeRatingMode(options && options.mode);
         const keys = LegionConfig.getExerciseKeys();
         dataArr.forEach(a => {
             keys.forEach(ex => {
@@ -267,16 +298,18 @@ const LegionCore = {
                 a[ex + '_rank'] = 0;
             });
             a.total = 0;
+            a.ratingMode = mode;
         });
         keys.forEach(ex => {
             const nonZero = dataArr.filter(a => a[ex] > 0);
             const sorted = [...nonZero].sort((a, b) => b[ex] - a[ex]);
+            const n = sorted.length;
             let currentRank = 1;
             let prevResult = null;
             sorted.forEach((athlete, idx) => {
                 if (athlete[ex] !== prevResult) currentRank = idx + 1;
                 prevResult = athlete[ex];
-                athlete[ex + '_points'] = this.pointsForRank(currentRank);
+                athlete[ex + '_points'] = this.pointsForRatingRank(currentRank, n, mode);
                 athlete[ex + '_rank'] = currentRank;
             });
         });
@@ -354,7 +387,7 @@ const LegionCore = {
         try {
             const { athletes, rankData } = await this.loadPageData();
             this.applyRankData(rankData, athletes);
-            this.calculateAllRatings(athletes);
+            this.calculateAllRatings(athletes, { mode: 'percentile' });
             const map = this.buildClubOverallRankMap(athletes);
             this.state.clubOverallRankMap = map;
             this.applyClubOverallRanks(saved.athletesData, map);
@@ -1690,8 +1723,28 @@ const LegionCore = {
         return `/athlete/?${params.toString()}`;
     },
 
-    getAthletePhotoSrc(photo, fallback) {
-        const fb = fallback || "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%22120%22%3E%3Ccircle cx=%2260%22 cy=%2260%22 r=%2250%22 fill=%22%23222%22/%3E%3Ctext x=%2260%22 y=%2270%22 text-anchor=%22middle%22 font-size=%2240%22 fill=%22%23888%22%3E👤%3C/text%3E%3C/svg%3E";
+    getAthletePhotoSrc(photoOrAthlete, fallback) {
+        if (photoOrAthlete && typeof photoOrAthlete === 'object') {
+            if (typeof LegionPilotPhotos !== 'undefined' && LegionPilotPhotos.photoSrc) {
+                return LegionPilotPhotos.photoSrc(photoOrAthlete);
+            }
+            photoOrAthlete = photoOrAthlete.photo;
+        }
+        const photo = photoOrAthlete;
+        if (typeof LegionPilotPhotos !== 'undefined') {
+            if (LegionPilotPhotos.isPlaceholderPhoto && LegionPilotPhotos.isPlaceholderPhoto(photo)) {
+                return LegionPilotPhotos.avatarUrlForIndex(1);
+            }
+            if (LegionPilotPhotos.isRealPhotoUrl && LegionPilotPhotos.isRealPhotoUrl(photo)) {
+                return String(photo).trim();
+            }
+            if (!photo) {
+                return LegionPilotPhotos.avatarUrlForIndex(1);
+            }
+        }
+        const fb = fallback || (typeof LegionPilotPhotos !== 'undefined'
+            ? LegionPilotPhotos.avatarUrlForIndex(1)
+            : "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%22120%22%3E%3Ccircle cx=%2260%22 cy=%2260%22 r=%2250%22 fill=%22%23222%22/%3E%3Ctext x=%2260%22 y=%2270%22 text-anchor=%22middle%22 font-size=%2240%22 fill=%22%23888%22%3E%3F%3C/text%3E%3C/svg%3E");
         if (!photo) return fb;
         if (photo.startsWith('http') || photo.startsWith('/') || photo.startsWith('data:')) return photo;
         return fb;
@@ -1700,14 +1753,22 @@ const LegionCore = {
     setModalPhoto(athleteOrPhoto) {
         const img = document.getElementById('modal-photo');
         if (!img) return;
-        const photo = athleteOrPhoto && typeof athleteOrPhoto === 'object'
-            ? athleteOrPhoto.photo
-            : athleteOrPhoto;
+        const isObj = athleteOrPhoto && typeof athleteOrPhoto === 'object';
+        const photo = isObj ? athleteOrPhoto.photo : athleteOrPhoto;
         img.onerror = () => {
             img.onerror = null;
+            if (typeof LegionPilotPhotos !== 'undefined') {
+                const idx = isObj
+                    ? LegionPilotPhotos.avatarIndexFor(athleteOrPhoto)
+                    : 1;
+                img.src = LegionPilotPhotos.avatarUrlForIndex(idx);
+                return;
+            }
             img.src = this.getAthletePhotoSrc('');
         };
-        img.src = this.getAthletePhotoSrc(photo);
+        img.src = isObj
+            ? this.getAthletePhotoSrc(athleteOrPhoto)
+            : this.getAthletePhotoSrc(photo);
     },
 
     updateAthleteModalMoreLink(athlete) {
@@ -1797,9 +1858,10 @@ const LegionCore = {
         return `+${num} ${word}`;
     },
 
-    pointsIfExerciseResult(pool, athlete, exKey, newVal) {
+    pointsIfExerciseResult(pool, athlete, exKey, newVal, mode) {
         const target = Number(newVal) || 0;
         if (target <= 0) return 0;
+        const ratingMode = this.normalizeRatingMode(mode);
         const values = [];
         pool.forEach((a) => {
             if (a.isCoach) return;
@@ -1814,16 +1876,17 @@ const LegionCore = {
         for (let i = 0; i < values.length; i++) {
             if (prev === null || values[i] !== prev) rank = i + 1;
             if (Math.abs(values[i] - target) < 1e-9) {
-                return this.pointsForRank(rank);
+                return this.pointsForRatingRank(rank, values.length, ratingMode);
             }
             prev = values[i];
         }
         return 0;
     },
 
-    findBestExerciseClimb(pool, athlete, gapPoints) {
+    findBestExerciseClimb(pool, athlete, gapPoints, mode) {
         const need = Number(gapPoints) || 0;
         if (need <= 0 || !Array.isArray(pool)) return null;
+        const ratingMode = this.normalizeRatingMode(mode);
 
         const competitors = pool.filter((a) => !a.isCoach);
         let bestClose = null;
@@ -1832,7 +1895,7 @@ const LegionCore = {
         LegionConfig.EXERCISES.forEach((ex) => {
             const key = ex.key;
             const myVal = Number(athlete[key]) || 0;
-            const currentPts = Number(athlete[key + '_points']) || 0;
+            const currentPts = this.pointsIfExerciseResult(competitors, athlete, key, myVal, ratingMode);
             if (currentPts >= 100) return;
 
             const otherVals = competitors
@@ -1862,7 +1925,7 @@ const LegionCore = {
             let bestForEx = null;
             sortedTargets.forEach((target) => {
                 if (!(target > myVal)) return;
-                const newPts = this.pointsIfExerciseResult(competitors, athlete, key, target);
+                const newPts = this.pointsIfExerciseResult(competitors, athlete, key, target, ratingMode);
                 const gained = newPts - currentPts;
                 if (gained <= 0) return;
                 const delta = Math.round((target - myVal) * 10) / 10;
@@ -1934,11 +1997,16 @@ const LegionCore = {
         if (!athlete || athlete.isCoach) return '';
 
         const clubPool = (this.state.athletesData || []).filter((a) => !a.isCoach);
+        // На главной клуба overallSorted уже с процентилем; на странице тренера — места клуба из map.
         const overallSorted = this.state.overallSorted || this.sortByTotal(clubPool);
         const overallGap = this.computePlaceGap(overallSorted, athlete);
         const coachPool = clubPool.filter((a) => a.coach === athlete.coach);
-        const coachSorted = this.sortByTotal(coachPool);
-        const coachGap = this.computePlaceGap(coachSorted, athlete);
+        // Места у тренера всегда по place-схеме, даже если в state лежат клубные %-очки.
+        const coachPoolRated = coachPool.map((a) => Object.assign({}, a));
+        this.calculateAllRatings(coachPoolRated, { mode: 'place' });
+        const coachSorted = this.sortByTotal(coachPoolRated);
+        const athleteOnCoach = coachPoolRated.find((a) => this.athletesMatch(a, athlete)) || athlete;
+        const coachGap = this.computePlaceGap(coachSorted, athleteOnCoach);
         const brief = !!opts.brief;
         const goalClass = opts.goalClass || 'athlete-profile-goal';
 
@@ -1946,7 +2014,7 @@ const LegionCore = {
         if (overallGap.isLeader) {
             lines.push(`<p class="${goalClass} ${goalClass}--leader">1-е общее место в клубе</p>`);
         } else if (overallGap.gapPoints != null) {
-            const climb = this.findBestExerciseClimb(clubPool, athlete, overallGap.gapPoints);
+            const climb = this.findBestExerciseClimb(clubPool, athlete, overallGap.gapPoints, 'percentile');
             const advice = this.formatGoalAdvice('club', climb, overallGap.gapPoints);
             if (advice) lines.push(`<p class="${goalClass}">${advice}</p>`);
         }
@@ -1954,7 +2022,7 @@ const LegionCore = {
         if (!brief) {
             if (!coachGap.isLeader && coachGap.gapPoints != null
                 && !(overallGap.gapPoints === coachGap.gapPoints && overallGap.place === coachGap.place)) {
-                const climb = this.findBestExerciseClimb(coachPool, athlete, coachGap.gapPoints);
+                const climb = this.findBestExerciseClimb(coachPool, athlete, coachGap.gapPoints, 'place');
                 const advice = this.formatGoalAdvice('coach', climb, coachGap.gapPoints);
                 if (advice) {
                     lines.push(`<p class="${goalClass} ${goalClass}--coach">${advice}</p>`);
@@ -2059,6 +2127,47 @@ const LegionCore = {
         return `<span class="rank-clickable" role="button" tabindex="0" data-athlete-name="${attr}"${slugAttr} style="color:${meta.color || 'inherit'}; font-weight:bold;">${label} (${clubRank.completed}/${clubRank.total})</span>`;
     },
 
+    /**
+     * Ключ сортировки по рангу: золото > серебро > бронза, внутри лиги — больше сданных нормативов выше.
+     * Без данных о ранге — в конец.
+     */
+    getClubRankSortKey(clubRank) {
+        if (!clubRank || !clubRank.league) return -1;
+        const league = Number(clubRank.league) || 3;
+        const completed = Math.max(0, Number(clubRank.completed) || 0);
+        return (4 - league) * 100 + completed;
+    },
+
+    /** Список атлетов, отсортированный по рангу (лучшие сверху). */
+    sortAthletesByClubRank(athletes) {
+        const list = Array.isArray(athletes) ? athletes.slice() : [];
+        return list.sort((a, b) => {
+            const ka = this.getClubRankSortKey(this.getClubRank(a.name, a.coachSlug));
+            const kb = this.getClubRankSortKey(this.getClubRank(b.name, b.coachSlug));
+            if (kb !== ka) return kb - ka;
+            return String(a.name || '').localeCompare(String(b.name || ''), 'ru');
+        });
+    },
+
+    /**
+     * Места с ничьей: одинаковый ключ ранга → одинаковое место (1,1,3…).
+     * Возвращает [{ athlete, place, sortKey }, …].
+     */
+    assignClubRankPlaces(sortedAthletes) {
+        let place = 1;
+        let prevKey = null;
+        return (sortedAthletes || []).map((athlete, idx) => {
+            const sortKey = this.getClubRankSortKey(
+                this.getClubRank(athlete.name, athlete.coachSlug)
+            );
+            if (prevKey === null || sortKey !== prevKey) {
+                place = idx + 1;
+            }
+            prevKey = sortKey;
+            return { athlete, place, sortKey };
+        });
+    },
+
     getLeagueExerciseList(league) {
         const cfg = LegionConfig;
         if (league === 3) return { offset: 0, exercises: cfg.league3Exercises, names: cfg.league3Names, descriptions: cfg.league3ExerciseDesc };
@@ -2146,8 +2255,8 @@ const LegionCore = {
             }));
     },
 
-    getAthleteProgressHistory(name, coachSlug) {
-        const limit = LegionConfig.HISTORY_PER_ATHLETE || 50;
+    getAthleteProgressHistory(name, coachSlug, limitArg) {
+        const limit = limitArg || LegionConfig.HISTORY_PER_ATHLETE || 50;
         const rankProgressEvents = {
             mark_pass: true,
             league_bronze: true,
@@ -2465,16 +2574,20 @@ const LegionCore = {
         const athleteModal = document.getElementById('athleteModal');
         if (!athleteModal || !athleteModal.classList.contains('active')) {
             this.state.openAthleteName = null;
+            this.state.openAthleteCoachSlug = null;
         }
     },
 
     refreshOpenAthleteModal() {
         const name = this.state.openAthleteName;
         if (!name) return;
-        const athlete = this.state.athletesData.find(a => a.name === name);
+        const slug = this.state.openAthleteCoachSlug || '';
+        const athlete = this.state.athletesData.find((a) =>
+            a.name === name && (!slug || a.coachSlug === slug)
+        ) || this.state.athletesData.find((a) => a.name === name);
         if (athlete) {
-        if (typeof window.openAthleteModal === 'function') {
-            window.openAthleteModal(name);
+            if (typeof window.openAthleteModal === 'function') {
+                window.openAthleteModal(name, slug || athlete.coachSlug);
             }
             return;
         }
@@ -2486,12 +2599,14 @@ const LegionCore = {
         }
     },
 
-    setOpenAthlete(name) {
+    setOpenAthlete(name, coachSlug) {
         this.state.openAthleteName = name;
+        this.state.openAthleteCoachSlug = coachSlug || null;
     },
 
     clearOpenAthlete() {
         this.state.openAthleteName = null;
+        this.state.openAthleteCoachSlug = null;
     },
 
     closeModal(event) {
