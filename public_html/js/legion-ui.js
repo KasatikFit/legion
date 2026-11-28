@@ -357,6 +357,7 @@ const LegionUI = {
         };
 
         let html = mkTab('overall', 'Общий рейтинг');
+        html += mkTab('ranks', 'Ранги');
         LegionConfig.EXERCISES.forEach((ex) => {
             html += mkTab(ex.tab, ex.label);
         });

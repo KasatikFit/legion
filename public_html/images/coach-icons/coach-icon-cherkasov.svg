@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-hidden="true">
+  <circle cx="32" cy="32" r="30" fill="#e8eaee" stroke="#c8102e" stroke-width="3"/>
+  <g transform="translate(32 33) scale(1.52) translate(-12 -12)"><path fill="#c8102e" d="M12 2l8 3.2v5.4c0 5.2-3.4 9.9-8 11.4-4.6-1.5-8-6.2-8-11.4V5.2L12 2z"/></g>
+</svg>

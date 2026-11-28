@@ -378,7 +378,7 @@ function legion_pilot_default_avatar_index($name) {
 
 function legion_pilot_default_avatar_url($name) {
     $index = legion_pilot_default_avatar_index($name);
-    return '/api/pilot/default_avatar.php?i=' . $index;
+    return '/images/pilot-avatars/avatar-' . sprintf('%02d', $index) . '.png';
 }
 
 function legion_pilot_default_avatar_data_uri($name) {
@@ -397,13 +397,26 @@ function legion_pilot_athlete_has_uploaded_photo($photo, $coachSlug = LEGION_PIL
 function legion_pilot_resolve_photo_url($name, $photo = '', $coachSlug = LEGION_PILOT_SLUG) {
     $photo = trim((string) $photo);
     if ($photo !== '') {
-        if (preg_match('#^https?://#i', $photo)) {
+        // Только локально загруженные фото (не внешние pix-up / Google и т.п.)
+        if (legion_pilot_athlete_has_uploaded_photo($photo, $coachSlug)) {
+            if ($photo[0] === '/') {
+                $fsPath = dirname(__DIR__) . $photo;
+                if (is_file($fsPath)) {
+                    return $photo;
+                }
+                // В БД путь есть, файла нет — не отдаём битую картинку
+                return legion_pilot_default_avatar_url($name);
+            }
             return $photo;
         }
+        // Локальный путь вне coach-athletes (например общий asset) — только если файл есть
         if ($photo[0] === '/') {
-            return $photo;
+            $fsPath = dirname(__DIR__) . $photo;
+            if (is_file($fsPath) && strpos($photo, '/images/') === 0) {
+                return $photo;
+            }
         }
-        return '/' . ltrim($photo, '/');
+        // Внешние http(s) URL часто протухают (как pix-up.ru у Величко) — аватар
     }
     return legion_pilot_default_avatar_url($name);
 }
@@ -427,6 +440,140 @@ function legion_pilot_delete_uploaded_photo_files($basename, $coachSlug = LEGION
             @unlink($path);
         }
     }
+}
+
+/** Максимальная сторона аватара после сжатия (квадрат). */
+function legion_pilot_photo_avatar_size() {
+    return 320;
+}
+
+/**
+ * Загрузить GD-изображение из файла по MIME.
+ * @return resource|GdImage|null
+ */
+function legion_pilot_photo_gd_load($path, $mime) {
+    if (!function_exists('imagecreatetruecolor')) {
+        return null;
+    }
+    $mime = strtolower(trim((string) $mime));
+    if ($mime === 'image/jpeg' || $mime === 'image/jpg') {
+        return @imagecreatefromjpeg($path);
+    }
+    if ($mime === 'image/png') {
+        return @imagecreatefrompng($path);
+    }
+    if ($mime === 'image/webp' && function_exists('imagecreatefromwebp')) {
+        return @imagecreatefromwebp($path);
+    }
+    return null;
+}
+
+/**
+ * Повернуть по EXIF Orientation (JPEG с телефона часто «на боку»).
+ * @param resource|GdImage $img
+ * @return resource|GdImage
+ */
+function legion_pilot_photo_gd_orient($img, $path) {
+    if (!function_exists('exif_read_data') || !function_exists('imagerotate')) {
+        return $img;
+    }
+    $exif = @exif_read_data($path);
+    if (!is_array($exif) || empty($exif['Orientation'])) {
+        return $img;
+    }
+    $orientation = (int) $exif['Orientation'];
+    if ($orientation === 3) {
+        $rotated = imagerotate($img, 180, 0);
+    } elseif ($orientation === 6) {
+        $rotated = imagerotate($img, -90, 0);
+    } elseif ($orientation === 8) {
+        $rotated = imagerotate($img, 90, 0);
+    } else {
+        return $img;
+    }
+    if ($rotated) {
+        imagedestroy($img);
+        return $rotated;
+    }
+    return $img;
+}
+
+/**
+ * Квадратный cover-кроп + ресайз до $size px.
+ * @param resource|GdImage $src
+ * @return resource|GdImage|null
+ */
+function legion_pilot_photo_gd_square($src, $size) {
+    $size = max(64, (int) $size);
+    $w = imagesx($src);
+    $h = imagesy($src);
+    if ($w < 1 || $h < 1) {
+        return null;
+    }
+    $side = min($w, $h);
+    $sx = (int) floor(($w - $side) / 2);
+    $sy = (int) floor(($h - $side) / 2);
+    $dst = imagecreatetruecolor($size, $size);
+    if (!$dst) {
+        return null;
+    }
+    imagealphablending($dst, true);
+    $white = imagecolorallocate($dst, 255, 255, 255);
+    imagefilledrectangle($dst, 0, 0, $size, $size, $white);
+    if (!imagecopyresampled($dst, $src, 0, 0, $sx, $sy, $size, $size, $side, $side)) {
+        imagedestroy($dst);
+        return null;
+    }
+    return $dst;
+}
+
+/**
+ * Сохранить аватар: предпочитаем WebP, иначе JPEG.
+ * @param resource|GdImage $img
+ * @return array{ext:string,path:string}|null
+ */
+function legion_pilot_photo_gd_save($img, $targetBase) {
+    if (function_exists('imagewebp')) {
+        $path = $targetBase . '.webp';
+        if (@imagewebp($img, $path, 78)) {
+            return array('ext' => 'webp', 'path' => $path);
+        }
+        if (is_file($path)) {
+            @unlink($path);
+        }
+    }
+    if (function_exists('imagejpeg')) {
+        $path = $targetBase . '.jpg';
+        if (@imagejpeg($img, $path, 82)) {
+            return array('ext' => 'jpg', 'path' => $path);
+        }
+        if (is_file($path)) {
+            @unlink($path);
+        }
+    }
+    return null;
+}
+
+/**
+ * Сжать загруженное фото в квадратный аватар ~320 px (WebP/JPEG).
+ * При отсутствии GD или ошибке возвращает null — вызывающий сохраняет оригинал.
+ *
+ * @return array{ext:string,path:string}|null
+ */
+function legion_pilot_compress_athlete_photo_file($sourcePath, $targetBase, $mime) {
+    $img = legion_pilot_photo_gd_load($sourcePath, $mime);
+    if (!$img) {
+        return null;
+    }
+    $img = legion_pilot_photo_gd_orient($img, $sourcePath);
+    $square = legion_pilot_photo_gd_square($img, legion_pilot_photo_avatar_size());
+    imagedestroy($img);
+    if (!$square) {
+        return null;
+    }
+    $saved = legion_pilot_photo_gd_save($square, $targetBase);
+    imagedestroy($square);
+    return $saved;
 }
 
 function legion_pilot_update_athlete_photo($name, $photoPath, $coachSlug = LEGION_PILOT_SLUG, $athleteId = 0) {
@@ -465,10 +612,21 @@ function legion_pilot_upload_athlete_photo($name, array $file, $coachSlug = LEGI
     $resolvedId = isset($resolved['athlete']['id']) ? (int) $resolved['athlete']['id'] : 0;
 
     if (empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
-        throw new InvalidArgumentException('Файл не получен');
+        $code = isset($file['error']) ? (int) $file['error'] : UPLOAD_ERR_NO_FILE;
+        if ($code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE) {
+            throw new InvalidArgumentException('Файл слишком большой для сервера (лимит PHP) — сожмите фото');
+        }
+        if ($code === UPLOAD_ERR_NO_FILE) {
+            throw new InvalidArgumentException('Файл не получен');
+        }
+        throw new RuntimeException('Ошибка загрузки файла (код ' . $code . ')');
     }
     if (!empty($file['error']) && (int) $file['error'] !== UPLOAD_ERR_OK) {
-        throw new RuntimeException('Ошибка загрузки файла');
+        $code = (int) $file['error'];
+        if ($code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE) {
+            throw new InvalidArgumentException('Файл слишком большой для сервера — сожмите фото');
+        }
+        throw new RuntimeException('Ошибка загрузки файла (код ' . $code . ')');
     }
     if (!empty($file['size']) && (int) $file['size'] > 3 * 1024 * 1024) {
         throw new InvalidArgumentException('Файл больше 3 МБ');
@@ -479,12 +637,29 @@ function legion_pilot_upload_athlete_photo($name, array $file, $coachSlug = LEGI
     if ($finfo) {
         finfo_close($finfo);
     }
+    $mime = strtolower(trim((string) $mime));
+    if ($mime === 'image/jpg') {
+        $mime = 'image/jpeg';
+    }
+    // Некоторые телефоны/браузеры отдают octet-stream — уточняем по getimagesize
+    if ($mime === '' || $mime === 'application/octet-stream' || $mime === 'binary/octet-stream') {
+        $info = @getimagesize($file['tmp_name']);
+        if (is_array($info) && !empty($info['mime'])) {
+            $mime = strtolower((string) $info['mime']);
+            if ($mime === 'image/jpg') {
+                $mime = 'image/jpeg';
+            }
+        }
+    }
     $allowed = array(
         'image/jpeg' => 'jpg',
         'image/png' => 'png',
         'image/webp' => 'webp',
     );
     if (!isset($allowed[$mime])) {
+        if (strpos($mime, 'heic') !== false || strpos($mime, 'heif') !== false) {
+            throw new InvalidArgumentException('HEIC не поддерживается — сохраните фото как JPG');
+        }
         throw new InvalidArgumentException('Допустимы JPG, PNG или WebP');
     }
 
@@ -499,11 +674,19 @@ function legion_pilot_upload_athlete_photo($name, array $file, $coachSlug = LEGI
     $basename = legion_pilot_photo_storage_basename($name, $coachSlug);
     legion_pilot_delete_uploaded_photo_files($basename, $coachSlug);
 
-    $ext = $allowed[$mime];
-    $filename = $basename . '.' . $ext;
-    $target = $dir . '/' . $filename;
-    if (!move_uploaded_file($file['tmp_name'], $target)) {
-        throw new RuntimeException('Не удалось сохранить фото на сервере');
+    $targetBase = $dir . '/' . $basename;
+    $saved = legion_pilot_compress_athlete_photo_file($file['tmp_name'], $targetBase, $mime);
+    if ($saved) {
+        $filename = $basename . '.' . $saved['ext'];
+        $target = $saved['path'];
+    } else {
+        // Fallback: GD нет / ошибка — сохранить оригинал как раньше
+        $ext = $allowed[$mime];
+        $filename = $basename . '.' . $ext;
+        $target = $dir . '/' . $filename;
+        if (!move_uploaded_file($file['tmp_name'], $target)) {
+            throw new RuntimeException('Не удалось сохранить фото на сервере');
+        }
     }
 
     @chmod($target, 0644);
@@ -513,6 +696,123 @@ function legion_pilot_upload_athlete_photo($name, array $file, $coachSlug = LEGI
         $publicPath = '/images/coach-athletes/' . $coachSlug . '/' . $filename;
     }
     return legion_pilot_update_athlete_photo($name, $publicPath, $coachSlug, $resolvedId);
+}
+
+/**
+ * Пересжать уже лежащие аватарки тренера (квадрат ~320 px).
+ * Обновляет пути в dataset, если расширение сменилось (png→webp и т.п.).
+ *
+ * @return array{processed:int,skipped:int,failed:int,updated:int,details:array}
+ */
+function legion_pilot_recompress_existing_photos($coachSlug = LEGION_PILOT_SLUG) {
+    $coachSlug = legion_coach_normalize_slug($coachSlug);
+    $dir = legion_pilot_photos_dir($coachSlug);
+    $result = array(
+        'processed' => 0,
+        'skipped' => 0,
+        'failed' => 0,
+        'updated' => 0,
+        'details' => array(),
+    );
+    if (!is_dir($dir)) {
+        return $result;
+    }
+
+    $data = legion_pilot_load_dataset($coachSlug);
+    $changed = false;
+    $maxBytes = 45 * 1024; // уже маленькие webp/jpg почти не трогаем, если ≤320
+
+    foreach ($data['athletes'] as $idx => $athlete) {
+        if (!is_array($athlete)) {
+            continue;
+        }
+        $photo = isset($athlete['photo']) ? trim((string) $athlete['photo']) : '';
+        if ($photo === '' || !legion_pilot_athlete_has_uploaded_photo($photo, $coachSlug)) {
+            continue;
+        }
+        if ($photo[0] !== '/') {
+            continue;
+        }
+        $fsPath = dirname(__DIR__) . $photo;
+        if (!is_file($fsPath)) {
+            $result['skipped']++;
+            continue;
+        }
+
+        $info = @getimagesize($fsPath);
+        $mime = is_array($info) && !empty($info['mime']) ? (string) $info['mime'] : '';
+        $w = is_array($info) ? (int) $info[0] : 0;
+        $h = is_array($info) ? (int) $info[1] : 0;
+        $size = (int) @filesize($fsPath);
+        $alreadyOk = ($w > 0 && $h > 0 && $w <= legion_pilot_photo_avatar_size() && $h <= legion_pilot_photo_avatar_size()
+            && $w === $h && $size > 0 && $size <= $maxBytes
+            && ($mime === 'image/webp' || $mime === 'image/jpeg'));
+        if ($alreadyOk) {
+            $result['skipped']++;
+            continue;
+        }
+
+        $name = legion_normalize_person_name(isset($athlete['name']) ? $athlete['name'] : '');
+        $basename = pathinfo($fsPath, PATHINFO_FILENAME);
+        if ($basename === '') {
+            $basename = legion_pilot_photo_storage_basename($name, $coachSlug);
+        }
+
+        $tmpDir = rtrim(sys_get_temp_dir(), '/\\');
+        $tmpSource = $tmpDir . '/legion_photo_src_' . $basename . '_' . mt_rand(1000, 9999);
+        $tmpOutBase = $tmpDir . '/legion_photo_out_' . $basename . '_' . mt_rand(1000, 9999);
+        if (!@copy($fsPath, $tmpSource)) {
+            $result['failed']++;
+            $result['details'][] = array('name' => $name, 'error' => 'copy');
+            continue;
+        }
+
+        $saved = legion_pilot_compress_athlete_photo_file($tmpSource, $tmpOutBase, $mime);
+        @unlink($tmpSource);
+        if (!$saved) {
+            $result['failed']++;
+            $result['details'][] = array('name' => $name, 'error' => 'compress');
+            continue;
+        }
+
+        $newExt = $saved['ext'];
+        $finalPath = $dir . '/' . $basename . '.' . $newExt;
+        $tmpOut = $saved['path'];
+        legion_pilot_delete_uploaded_photo_files($basename, $coachSlug);
+        if (!@rename($tmpOut, $finalPath)) {
+            if (!@copy($tmpOut, $finalPath)) {
+                @unlink($tmpOut);
+                $result['failed']++;
+                $result['details'][] = array('name' => $name, 'error' => 'move');
+                continue;
+            }
+            @unlink($tmpOut);
+        }
+        @chmod($finalPath, 0644);
+
+        if ($coachSlug === LEGION_PILOT_SLUG) {
+            $publicPath = '/images/pilot-athletes/' . $basename . '.' . $newExt;
+        } else {
+            $publicPath = '/images/coach-athletes/' . $coachSlug . '/' . $basename . '.' . $newExt;
+        }
+        if ($photo !== $publicPath) {
+            $data['athletes'][$idx]['photo'] = $publicPath;
+            $changed = true;
+            $result['updated']++;
+        }
+        $result['processed']++;
+        $result['details'][] = array(
+            'name' => $name,
+            'from' => $photo,
+            'to' => $publicPath,
+            'bytes' => (int) @filesize($finalPath),
+        );
+    }
+
+    if ($changed) {
+        legion_pilot_save_dataset($data);
+    }
+    return $result;
 }
 
 function legion_pilot_require_auth_json($coachSlug = LEGION_PILOT_SLUG) {
@@ -817,6 +1117,10 @@ function legion_pilot_dataset_for_api($coachSlug = LEGION_PILOT_SLUG, array $opt
         'storage' => function_exists('legion_pilot_db_storage_label') && legion_pilot_db_enabled()
             ? legion_pilot_db_storage_label()
             : 'json',
+        'persist' => function_exists('legion_pilot_db_upsert_result') && legion_pilot_db_enabled()
+            ? 'point-upsert'
+            : 'dataset',
+        'assetVersion' => function_exists('legion_asset_version') ? legion_asset_version() : null,
     );
 }
 
@@ -962,9 +1266,18 @@ function legion_pilot_update_coach_result($exercise, $value, $coachSlug = LEGION
     $profile[$exercise] = $value;
     legion_pilot_save_coach_profile($coachSlug, $profile);
 
+    // Не подменяем updatedAt группы спортсменов — иначе в шапке «Обновлено»
+    // кажется, что рейтинг детей сохранился, хотя менялся только профиль тренера.
+    $pdo = function_exists('legion_pilot_db_pdo') ? legion_pilot_db_pdo() : null;
+    $groupUpdatedAt = '';
+    if ($pdo) {
+        $groupUpdatedAt = legion_pilot_db_meta_get($pdo, 'updated_at', '', $coachSlug);
+    }
+
     return array(
-        'updatedAt' => date('d.m.Y, H:i:s'),
+        'updatedAt' => $groupUpdatedAt !== '' ? $groupUpdatedAt : date('d.m.Y, H:i:s'),
         'coachBenchmark' => legion_pilot_coach_profile_for_api($coachSlug),
+        'persist' => 'coach-profile',
     );
 }
 
@@ -983,10 +1296,17 @@ function legion_pilot_update_coach_rank_mark($markIndex, $value, $coachSlug = LE
     $profile['rankMarks'] = $marks;
     legion_pilot_save_coach_profile($coachSlug, $profile);
 
+    $pdo = function_exists('legion_pilot_db_pdo') ? legion_pilot_db_pdo() : null;
+    $groupUpdatedAt = '';
+    if ($pdo) {
+        $groupUpdatedAt = legion_pilot_db_meta_get($pdo, 'updated_at', '', $coachSlug);
+    }
+
     return array(
-        'updatedAt' => date('d.m.Y, H:i:s'),
+        'updatedAt' => $groupUpdatedAt !== '' ? $groupUpdatedAt : date('d.m.Y, H:i:s'),
         'rankMarks' => $marks,
         'coachBenchmark' => legion_pilot_coach_profile_for_api($coachSlug),
+        'persist' => 'coach-profile',
     );
 }
 
@@ -1002,6 +1322,94 @@ function legion_pilot_update_result($name, $exercise, $value, $coachSlug = LEGIO
     $value = (float) $value;
     if ($value < 0) {
         throw new InvalidArgumentException('Значение не может быть отрицательным');
+    }
+
+    // MySQL/SQLite: точечный UPSERT — полный rewrite группы затирал чужие/свои правки
+    if (function_exists('legion_pilot_db_enabled') && legion_pilot_db_enabled()
+        && function_exists('legion_pilot_db_upsert_result')) {
+        $pdo = legion_pilot_db_pdo();
+        if (!$pdo) {
+            throw new RuntimeException('База данных недоступна');
+        }
+        $resolvedId = (int) $athleteId;
+        $resolvedName = legion_normalize_person_name($name);
+        if ($resolvedId > 0) {
+            $row = legion_pilot_db_find_athlete_by_id($pdo, $coachSlug, $resolvedId);
+            if (!$row) {
+                throw new InvalidArgumentException('Спортсмен не найден');
+            }
+            $resolvedName = legion_normalize_person_name($row['name']);
+            $resolvedId = (int) $row['id'];
+        } else {
+            $foundId = legion_pilot_db_find_athlete_id_by_name($pdo, $name, $coachSlug);
+            if ($foundId <= 0) {
+                // fallback: load + resolve (редкий кейс без id)
+                $data = legion_pilot_load_dataset($coachSlug, array(
+                    'includeHistory' => false,
+                    'includeAchievements' => false,
+                    'recomputeAchievements' => false,
+                ));
+                $resolved = legion_pilot_resolve_athlete($data['athletes'], 0, $name);
+                $resolvedId = isset($resolved['athlete']['id']) ? (int) $resolved['athlete']['id'] : 0;
+                $resolvedName = legion_normalize_person_name($resolved['athlete']['name']);
+            } else {
+                $resolvedId = $foundId;
+            }
+        }
+        if ($resolvedId <= 0) {
+            throw new InvalidArgumentException('Спортсмен не найден');
+        }
+
+        $oldVal = legion_pilot_db_get_result($pdo, $resolvedId, $exercise);
+        legion_pilot_db_upsert_result($pdo, $resolvedId, $exercise, $value);
+
+        // Жёсткая проверка: UI «Сохранено» без записи в MySQL больше невозможен
+        $verified = legion_pilot_db_get_result($pdo, $resolvedId, $exercise);
+        if (abs($verified - $value) > 0.0001) {
+            throw new RuntimeException(
+                'Результат не записался в базу (ожидали ' . $value . ', в БД ' . $verified . '). '
+                . 'Проверьте права MySQL и таблицу pilot_results.'
+            );
+        }
+
+        $historyOut = array();
+        if ($value > $oldVal) {
+            $entry = array(
+                'id' => legion_pilot_new_history_id(),
+                'date' => legion_pilot_now_ru(),
+                'name' => $resolvedName,
+                'coachSlug' => $coachSlug,
+                'exercise' => $exercise,
+                'oldVal' => $oldVal,
+                'newVal' => $value,
+                'diff' => $value - $oldVal,
+                'athleteId' => $resolvedId,
+            );
+            legion_pilot_db_insert_history_entry($pdo, $entry);
+            $historyOut[] = $entry;
+        }
+
+        $updatedAt = date('d.m.Y, H:i:s');
+        legion_pilot_db_meta_set($pdo, 'updated_at', $updatedAt, $coachSlug);
+        $metaCheck = legion_pilot_db_meta_get($pdo, 'updated_at', '', $coachSlug);
+        if ($metaCheck !== $updatedAt) {
+            throw new RuntimeException(
+                'Мета updated_at не обновилась после сохранения (в БД: «' . $metaCheck . '»).'
+            );
+        }
+        legion_pilot_invalidate_page_cache($coachSlug);
+
+        return array(
+            'slug' => $coachSlug,
+            'updatedAt' => $updatedAt,
+            'history' => $historyOut,
+            'achievements' => array(),
+            'previousValue' => $oldVal,
+            'exerciseKey' => $exercise,
+            'verifiedValue' => $verified,
+            'persist' => 'point-upsert',
+            'athleteId' => $resolvedId,
+        );
     }
 
     $data = legion_pilot_load_dataset($coachSlug);
@@ -1034,7 +1442,10 @@ function legion_pilot_update_result($name, $exercise, $value, $coachSlug = LEGIO
     }
 
     $data = legion_pilot_recompute_achievements($data);
-    return legion_pilot_save_dataset($data);
+    $saved = legion_pilot_save_dataset($data);
+    $saved['previousValue'] = $oldVal;
+    $saved['exerciseKey'] = $exercise;
+    return $saved;
 }
 
 function legion_pilot_normalize_birthdate($value) {
@@ -1400,6 +1811,122 @@ function legion_pilot_restore_athlete($name, $coachSlug = LEGION_PILOT_SLUG, $at
     );
 }
 
+/**
+ * Удалить спортсмена из архива насовсем (результаты/ранги/история — CASCADE).
+ */
+function legion_pilot_delete_athlete_permanently($name, $coachSlug = LEGION_PILOT_SLUG, $athleteId = 0) {
+    $coachSlug = legion_coach_normalize_slug($coachSlug);
+    $name = legion_normalize_person_name($name);
+
+    if (!(function_exists('legion_pilot_db_enabled') && legion_pilot_db_enabled())) {
+        throw new RuntimeException('Удаление доступно только при хранении в MySQL');
+    }
+
+    $pdo = legion_pilot_db_pdo();
+    if (!$pdo) {
+        throw new RuntimeException('База данных недоступна');
+    }
+    legion_pilot_db_ensure_ready($coachSlug);
+
+    $row = null;
+    if ($athleteId > 0) {
+        $row = legion_pilot_db_find_athlete_by_id($pdo, $coachSlug, $athleteId);
+    }
+    if (!$row && $name !== '') {
+        $row = legion_pilot_db_find_athlete_by_name($pdo, $coachSlug, $name);
+    }
+    if (!$row) {
+        throw new InvalidArgumentException('Спортсмен не найден');
+    }
+    if (empty($row['archived_at'])) {
+        throw new InvalidArgumentException('Сначала отправьте спортсмена в архив');
+    }
+
+    $id = (int) $row['id'];
+    $athleteName = legion_normalize_person_name($row['name']);
+
+    // Фото на диске
+    $stored = isset($row['photo']) ? (string) $row['photo'] : '';
+    if ($stored !== '' && function_exists('legion_pilot_athlete_has_uploaded_photo')
+        && legion_pilot_athlete_has_uploaded_photo($stored, $coachSlug)) {
+        legion_pilot_delete_uploaded_photo_files(
+            legion_pilot_photo_storage_basename($athleteName, $coachSlug),
+            $coachSlug
+        );
+    }
+
+    // Локальные абонементы борта
+    try {
+        require_once __DIR__ . '/board_subscriptions_lib.php';
+        $subsPdo = legion_board_subs_pdo();
+        $subsPdo->prepare('DELETE FROM board_subscriptions WHERE coach_slug = ? AND athlete_id = ?')
+            ->execute(array($coachSlug, $id));
+    } catch (Exception $e) {
+        // не блокируем удаление
+    }
+
+    // Семейные связки
+    try {
+        require_once __DIR__ . '/board_lib.php';
+        $fam = legion_board_families_load($coachSlug);
+        $families = isset($fam['families']) && is_array($fam['families']) ? $fam['families'] : array();
+        $changed = false;
+        $next = array();
+        foreach ($families as $group) {
+            if (!is_array($group)) {
+                continue;
+            }
+            $filtered = array();
+            foreach ($group as $n) {
+                if (legion_normalize_person_name($n) === $athleteName) {
+                    $changed = true;
+                    continue;
+                }
+                $filtered[] = $n;
+            }
+            if (count($filtered) >= 2) {
+                $next[] = $filtered;
+            } elseif (count($filtered) !== count($group)) {
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            legion_board_families_save($coachSlug, $next);
+        }
+    } catch (Exception $e) {
+        // ignore
+    }
+
+    // Связка МойКласс
+    try {
+        if (is_file(__DIR__ . '/moyklass_lib.php')) {
+            require_once __DIR__ . '/moyklass_lib.php';
+            if (function_exists('legion_moyklass_user_map_unlink')) {
+                legion_moyklass_user_map_unlink($coachSlug, $athleteName);
+            }
+        }
+    } catch (Exception $e) {
+        // ignore
+    }
+
+    $del = $pdo->prepare('DELETE FROM pilot_athletes WHERE coach_slug = ? AND id = ? AND archived_at IS NOT NULL');
+    $del->execute(array($coachSlug, $id));
+    if ($del->rowCount() < 1) {
+        throw new RuntimeException('Не удалось удалить спортсмена');
+    }
+
+    $updatedAt = legion_pilot_touch_updated_at($coachSlug);
+    if (function_exists('legion_pilot_invalidate_page_cache')) {
+        legion_pilot_invalidate_page_cache($coachSlug);
+    }
+
+    return array(
+        'updatedAt' => $updatedAt,
+        'name' => $athleteName,
+        'athleteId' => $id,
+    );
+}
+
 function legion_pilot_rename_athlete($name, $newName, $coachSlug = LEGION_PILOT_SLUG, $athleteId = 0) {
     $coachSlug = legion_coach_normalize_slug($coachSlug);
     $name = legion_normalize_person_name($name);
@@ -1466,6 +1993,83 @@ function legion_pilot_update_rank_mark($name, $markIndex, $value, $coachSlug = L
     }
     $value = ((int) $value > 0) ? 1 : 0;
 
+    if (function_exists('legion_pilot_db_enabled') && legion_pilot_db_enabled()
+        && function_exists('legion_pilot_db_upsert_marks')) {
+        $pdo = legion_pilot_db_pdo();
+        if (!$pdo) {
+            throw new RuntimeException('База данных недоступна');
+        }
+        $resolvedId = (int) $athleteId;
+        $resolvedName = legion_normalize_person_name($name);
+        if ($resolvedId > 0) {
+            $row = legion_pilot_db_find_athlete_by_id($pdo, $coachSlug, $resolvedId);
+            if (!$row) {
+                throw new InvalidArgumentException('Спортсмен не найден');
+            }
+            $resolvedName = legion_normalize_person_name($row['name']);
+            $resolvedId = (int) $row['id'];
+        } else {
+            $resolvedId = legion_pilot_db_find_athlete_id_by_name($pdo, $name, $coachSlug);
+        }
+        if ($resolvedId <= 0) {
+            throw new InvalidArgumentException('Спортсмен не найден');
+        }
+
+        // Текущие marks из БД
+        $marks = legion_pilot_default_marks(0, 0, 0);
+        $stmt = $pdo->prepare('SELECT mark_index, value FROM pilot_rank_marks WHERE athlete_id = ?');
+        $stmt->execute(array($resolvedId));
+        while ($r = $stmt->fetch()) {
+            $i = (int) $r['mark_index'];
+            if ($i >= 0 && $i < 60) {
+                $marks[$i] = ((int) $r['value'] > 0) ? 1 : 0;
+            }
+        }
+        $oldVal = (int) $marks[$markIndex];
+        $marks[$markIndex] = $value;
+        legion_pilot_apply_league_rollback($marks, $markIndex, $value);
+        $newVal = (int) $marks[$markIndex];
+        legion_pilot_db_upsert_marks($pdo, $resolvedId, $marks);
+
+        // Verify: перечитываем mark из БД
+        $verifyMarks = legion_pilot_default_marks(0, 0, 0);
+        $stmt = $pdo->prepare('SELECT mark_index, value FROM pilot_rank_marks WHERE athlete_id = ?');
+        $stmt->execute(array($resolvedId));
+        while ($r = $stmt->fetch()) {
+            $i = (int) $r['mark_index'];
+            if ($i >= 0 && $i < 60) {
+                $verifyMarks[$i] = ((int) $r['value'] > 0) ? 1 : 0;
+            }
+        }
+        if ((int) $verifyMarks[$markIndex] !== (int) $newVal) {
+            throw new RuntimeException(
+                'Отметка ранга не записалась в базу (индекс ' . $markIndex . ').'
+            );
+        }
+        $marks = legion_pilot_normalize_marks($verifyMarks);
+
+        require_once __DIR__ . '/history_lib.php';
+        legion_log_rank_mark_change($resolvedName, $markIndex, $oldVal, $newVal, null, $resolvedId, $coachSlug);
+
+        $updatedAt = date('d.m.Y, H:i:s');
+        legion_pilot_db_meta_set($pdo, 'updated_at', $updatedAt, $coachSlug);
+        $metaCheck = legion_pilot_db_meta_get($pdo, 'updated_at', '', $coachSlug);
+        if ($metaCheck !== $updatedAt) {
+            throw new RuntimeException(
+                'Мета updated_at не обновилась после сохранения ранга (в БД: «' . $metaCheck . '»).'
+            );
+        }
+        legion_pilot_invalidate_page_cache($coachSlug);
+        return array(
+            'slug' => $coachSlug,
+            'updatedAt' => $updatedAt,
+            'lastRankMarks' => $marks,
+            'rankMarks' => $marks,
+            'persist' => 'point-upsert',
+            'athleteId' => $resolvedId,
+        );
+    }
+
     $data = legion_pilot_load_dataset($coachSlug);
     $resolved = legion_pilot_resolve_athlete($data['athletes'], $athleteId, $name);
     $idx = $resolved['index'];
@@ -1485,6 +2089,7 @@ function legion_pilot_update_rank_mark($name, $markIndex, $value, $coachSlug = L
     $data = legion_pilot_recompute_achievements($data);
     $saved = legion_pilot_save_dataset($data);
     $saved['lastRankMarks'] = $marks;
+    $saved['rankMarks'] = $marks;
     return $saved;
 }
 

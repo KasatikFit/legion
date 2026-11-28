@@ -43,10 +43,11 @@
     /** Планшет-приложение: сразу coach, без планов и смены режима */
     kioskTablet: preferMode === "tablet",
     coachTab: "roster",
-    // roster | results | plan
+    // roster | results | plan | rating-hall | rating-club
     showAllRoster: false,
     slotPick: null,
     // { key, name, id, photo }
+    checkoutAsk: null,
     plans: [],
     activePlanId: "",
     tvChrome: false,
@@ -54,6 +55,10 @@
     status: "",
     statusKind: "",
     muted: safeLsGet("ltv-muted") === "1",
+    ratings: null,
+    ratingsAt: 0,
+    ratingsLoading: false,
+    ratingQuery: "",
     seenEvents: /* @__PURE__ */ new Set(),
     flashKeys: /* @__PURE__ */ new Set(),
     placeUpKeys: /* @__PURE__ */ new Set(),
@@ -128,11 +133,95 @@
       body: JSON.stringify({ coach: COACH, password })
     });
   }
+  const PRESENT_CACHE_KEY = "ltv-present-cache:" + COACH;
+  function readPresentCache() {
+    try {
+      const raw = safeLsGet(PRESENT_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.present)) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+  function writePresentCache(board) {
+    if (!board || !board.date) return;
+    try {
+      safeLsSet(PRESENT_CACHE_KEY, JSON.stringify({
+        date: String(board.date || ""),
+        present: Array.isArray(board.present) ? board.present : [],
+        savedAt: Date.now()
+      }));
+    } catch (_) {
+    }
+  }
+  function patchRosterPresentFlags(list, presentRows) {
+    if (!Array.isArray(list)) return list;
+    const byKey = /* @__PURE__ */ new Map();
+    (presentRows || []).forEach((row) => {
+      if (row && row.key) byKey.set(row.key, row);
+    });
+    return list.map((a) => {
+      if (!a || !a.key) return a;
+      const hit = byKey.get(a.key);
+      if (hit) {
+        return Object.assign({}, a, {
+          present: true,
+          presentInSession: true,
+          presentSlot: hit.presentSlot != null ? hit.presentSlot : hit.slot != null ? hit.slot : a.presentSlot
+        });
+      }
+      if (a.present) {
+        return Object.assign({}, a, {
+          present: false,
+          presentInSession: false,
+          presentSlot: null
+        });
+      }
+      return a;
+    });
+  }
+  function applyBoard(data, opts) {
+    const options = opts || {};
+    const prev = state.board;
+    let next = data;
+    if (!next || typeof next !== "object") return prev;
+    const nextDate = String(next.date || "");
+    let nextPresent = Array.isArray(next.present) ? next.present : [];
+    const prevPresent = Array.isArray(prev && prev.present) ? prev.present : [];
+    const prevDate = String(prev && prev.date || "");
+    if (!options.trustEmptyPresent && nextPresent.length === 0 && prevPresent.length > 0 && nextDate && nextDate === prevDate) {
+      nextPresent = prevPresent;
+      next = Object.assign({}, next, {
+        present: nextPresent,
+        presentCount: nextPresent.length,
+        rosterAll: patchRosterPresentFlags(next.rosterAll, nextPresent),
+        roster: patchRosterPresentFlags(next.roster, nextPresent)
+      });
+    }
+    if (nextPresent.length === 0 && !options.trustEmptyPresent) {
+      const cached = readPresentCache();
+      if (cached && cached.date === nextDate && Array.isArray(cached.present) && cached.present.length > 0) {
+        nextPresent = cached.present;
+        next = Object.assign({}, next, {
+          present: nextPresent,
+          presentCount: nextPresent.length,
+          rosterAll: patchRosterPresentFlags(next.rosterAll || next.roster, nextPresent),
+          roster: patchRosterPresentFlags(next.roster, nextPresent)
+        });
+      }
+    }
+    if (Array.isArray(next.present) && next.present.length > 0 || options.trustEmptyPresent) {
+      writePresentCache(next);
+    }
+    state.board = next;
+    syncServerTime(next);
+    return next;
+  }
   async function loadBoard() {
     const data = await api(`/api/board/state.php?coach=${encodeURIComponent(COACH)}`);
-    state.board = data;
-    syncServerTime(data);
-    return data;
+    return applyBoard(data);
   }
   function syncServerTime(data) {
     const ts = Number(data && data.serverTime);
@@ -431,7 +520,19 @@
     if (!row) return "\u2014";
     if (row.rankName) return row.rankName;
     const p = row.rankProgress || {};
+    if (p.rankName) return p.rankName;
     return p.leagueLabel ? `${p.leagueLabel} \xB7 \u0441\u0442\u0430\u0440\u0442` : "\u0411\u0435\u0437 \u0440\u0430\u043D\u0433\u0430";
+  }
+  function athleteResultsMeta(a) {
+    var _a, _b, _c, _d;
+    const hall = a.hallPlace != null ? a.hallPlace : a.place;
+    const club = a.clubPlace;
+    const rank = rankTitle(a);
+    const done = ((_a = a.rankProgress) == null ? void 0 : _a.completed) != null ? a.rankProgress.completed : 0;
+    const total = ((_b = a.rankProgress) == null ? void 0 : _b.total) != null ? a.rankProgress.total : 20;
+    const hallPart = hall ? `${hall} \u043C\u0435\u0441\u0442\u043E \u0432 \u0437\u0430\u043B\u0435` : "\u2014 \u043C\u0435\u0441\u0442\u043E \u0432 \u0437\u0430\u043B\u0435";
+    const clubPart = club ? `${club} \u0432 \u043A\u043B\u0443\u0431\u0435` : "\u2014 \u0432 \u043A\u043B\u0443\u0431\u0435";
+    return `${hallPart}, ${clubPart}, \u0440\u0430\u043D\u0433: ${rank} ${done} \u0438\u0437 ${total} \u0443\u043F\u0440\u0430\u0436\u043D\u0435\u043D\u0438\u0439 \u0432 \u043B\u0438\u0433\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043E`;
   }
   function titleCaseWord(word) {
     const s = String(word || "");
@@ -694,16 +795,27 @@
     return "";
   }
   function isLeague3RankUp(evt) {
+    return resolveRankUpLeague(evt) === 3;
+  }
+  function resolveRankUpLeague(evt) {
     var _a;
-    if (!evt || evt.type !== "rank") return false;
+    if (!evt || evt.type !== "rank") return null;
     const payload = evt.payload || {};
     const markIndex = Number(payload.markIndex);
-    if (Number.isFinite(markIndex) && markIndex >= 0 && markIndex < 20) return true;
+    if (Number.isFinite(markIndex)) {
+      if (markIndex >= 0 && markIndex < 20) return 3;
+      if (markIndex >= 20 && markIndex < 40) return 2;
+      if (markIndex >= 40 && markIndex < 60) return 1;
+    }
     const league = Number(payload.league || ((_a = payload.rankProgress) == null ? void 0 : _a.league) || 0);
-    if (league === 3) return true;
+    if (league === 1 || league === 2 || league === 3) return league;
     const label = String(payload.leagueLabel || "").toLowerCase();
-    return label === "\u0431\u0440\u043E\u043D\u0437\u0430";
+    if (label.indexOf("золот") >= 0) return 1;
+    if (label.indexOf("сереб") >= 0) return 2;
+    if (label.indexOf("бронз") >= 0) return 3;
+    return null;
   }
+
   function resolveLeague3RankName(payload) {
     var _a, _b, _c, _d;
     const names = ((_b = (_a = state.board) == null ? void 0 : _a.rankLeagues) == null ? void 0 : _b.league3Names) || [];
@@ -825,7 +937,8 @@
     var _a, _b, _c;
     const payload = evt.payload || {};
     const nameParts = splitName(evt.name || "");
-    const rank3 = isLeague3RankUp(evt);
+    const rankLeague = resolveRankUpLeague(evt);
+    const rank3 = rankLeague != null;
     let completed = (_a = payload.rankProgress) == null ? void 0 : _a.completed;
     let total = (_b = payload.rankProgress) == null ? void 0 : _b.total;
     if (rank3 && Number(payload.markIndex) >= 0 && Number(payload.markIndex) < 20 && Number(payload.league || ((_c = payload.rankProgress) == null ? void 0 : _c.league)) !== 3) {
@@ -1570,7 +1683,7 @@
     const title = rankTitle(a);
     const placeMeta = a.place ? `${Number(a.place)} <span class="ltv-focus-gold">\u043C\u0435\u0441\u0442\u043E</span> \u0432 \u0433\u0440\u0443\u043F\u043F\u0435` : "\u0432 \u0433\u0440\u0443\u043F\u043F\u0435";
     const whoMeta = title && title !== "\u2014" ? `${placeMeta} \u2014 ${esc(title)}` : placeMeta;
-    const weak = f.weak ? `<p class="ltv-focus-line ltv-focus-line--weak"><span class="ltv-focus-label">\u0417\u043E\u043D\u0430 \u0440\u043E\u0441\u0442\u0430</span>: ${esc(f.weak.label)} \u2014 ${exercisePlaceHtml(f.weak.place)}${f.weak.action ? ` \u2014 ${esc(f.weak.action)}` : ""}</p>` : '<p class="ltv-focus-line">\u0421\u0434\u0430\u0439 \u043E\u0441\u0442\u0430\u043B\u044C\u043D\u044B\u0435 \u0442\u0435\u0441\u0442\u044B \u0434\u0438\u0430\u0433\u043D\u043E\u0441\u0442\u0438\u043A\u0438</p>';
+    const weak = f.weak ? `<p class="ltv-focus-line ltv-focus-line--weak"><span class="ltv-focus-label">\u0417\u043E\u043D\u0430 \u0440\u043E\u0441\u0442\u0430</span>: ${esc((f.weak.action && String(f.weak.action).trim()) || f.weak.label || "")}</p>` : '<p class="ltv-focus-line">\u0421\u0434\u0430\u0439 \u043E\u0441\u0442\u0430\u043B\u044C\u043D\u044B\u0435 \u0442\u0435\u0441\u0442\u044B \u0434\u0438\u0430\u0433\u043D\u043E\u0441\u0442\u0438\u043A\u0438</p>';
     const tips = rankTipExercises(a, 3);
     const rankLine = tips.length ? `<p class="ltv-focus-line ltv-focus-line--rank"><span class="ltv-focus-label">\u0420\u0430\u043D\u0433</span>: \u0432\u044B\u043F\u043E\u043B\u043D\u0438 ${tips.map((t) => esc(t)).join(", ")}</p>` : '<p class="ltv-focus-line ltv-focus-line--rank"><span class="ltv-focus-label">\u0420\u0430\u043D\u0433</span>: \u0432\u0441\u0435 \u043D\u043E\u0440\u043C\u044B \u043B\u0438\u0433\u0438 \u0437\u0430\u043A\u0440\u044B\u0442\u044B</p>';
     return `
@@ -1808,7 +1921,7 @@
     const data = await api(`/api/board/plans.php?coach=${encodeURIComponent(COACH)}`);
     state.plans = Array.isArray(data.plans) ? data.plans : [];
     state.activePlanId = data.activePlanId || "";
-    if (data.state) state.board = data.state;
+    if (data.state) applyBoard(data.state, { trustEmptyPresent: true });
     return data;
   }
   async function doCheckin(athlete, action, slot) {
@@ -1824,9 +1937,63 @@
         slot
       })
     });
-    state.board = data.state;
+    if (data.state) applyBoard(data.state, { trustEmptyPresent: true });
     state.slotPick = null;
     return data;
+  }
+  function rosterPlaceBadge(athlete) {
+    const place = athlete && athlete.place != null ? Number(athlete.place) : 0;
+    if (!place || place < 1) return "";
+    return `<span class="ltv-roster-place" aria-label="\u041C\u0435\u0441\u0442\u043E ${place}">${place}</span>`;
+  }
+  async function ensureCoachRatings(force) {
+    const fresh = state.ratings && Date.now() - (state.ratingsAt || 0) < 25e3;
+    if (!force && fresh) return state.ratings;
+    if (state.ratingsLoading) return state.ratings;
+    state.ratingsLoading = true;
+    try {
+      const data = await api(`/api/board/ratings.php?coach=${encodeURIComponent(COACH)}`);
+      state.ratings = {
+        hall: Array.isArray(data.hall) ? data.hall : [],
+        club: Array.isArray(data.club) ? data.club : []
+      };
+      state.ratingsAt = Date.now();
+      return state.ratings;
+    } finally {
+      state.ratingsLoading = false;
+    }
+  }
+  function renderCoachRatingList(kind) {
+    const list = ((state.ratings && state.ratings[kind]) || []).filter((a) => {
+      const q = String(state.ratingQuery || "").trim().toLowerCase();
+      if (!q) return true;
+      return String(a.name || "").toLowerCase().includes(q);
+    });
+    if (!list.length) {
+      return `<p class="ltv-empty">${state.ratingQuery ? "\u041D\u0438\u043A\u043E\u0433\u043E \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E" : "\u041F\u043E\u043A\u0430 \u043D\u0435\u0442 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u043E\u0432 \u0432 \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0435"}</p>`;
+    }
+    return `<ol class="ltv-rating-list">${list.map((a) => `
+                <li class="ltv-rating-row${!a.coachSlug || a.coachSlug === COACH ? " is-group" : ""}">
+                    <span class="ltv-rating-place">${a.place || "\u2014"}</span>
+                    ${avaImgHtml(a)}
+                    <div class="ltv-rating-meta">
+                        <strong>${esc(a.name)}</strong>
+                        <small>${kind === "club" && a.coachName ? esc(a.coachName) : ""}</small>
+                    </div>
+                    ${a.total != null ? `<span class="ltv-rating-points">${a.total}</span>` : ""}
+                </li>`).join("")}</ol>`;
+  }
+  function renderCoachRatingTab(kind) {
+    if (state.ratingsLoading && !state.ratings) {
+      return '<p class="ltv-empty">\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u0435\u043C \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u2026</p>';
+    }
+    const title = kind === "hall" ? "\u0420\u0435\u0439\u0442\u0438\u043D\u0433 \u0437\u0430\u043B\u0430" : "\u041E\u0431\u0449\u0438\u0439 \u0440\u0435\u0439\u0442\u0438\u043D\u0433 \u043A\u043B\u0443\u0431\u0430";
+    return `
+                <div class="ltv-rating">
+                    <p class="ltv-note">${esc(title)}</p>
+                    <input class="ltv-input" id="ltv-rating-search" type="search" placeholder="\u041D\u0430\u0439\u0434\u0438 \u0441\u0435\u0431\u044F\u2026" value="${esc(state.ratingQuery || "")}" enterkeyhint="search" autocomplete="off">
+                    <div id="ltv-rating-body">${renderCoachRatingList(kind)}</div>
+                </div>`;
   }
   function renderCoach() {
     var _a, _b, _c;
@@ -1847,9 +2014,10 @@
                 <div class="ltv-roster">
                     ${roster.map((a) => `
                         <button type="button" class="ltv-roster-item${a.present ? " is-on" : ""}" data-key="${esc(a.key)}">
+                            ${rosterPlaceBadge(a)}
                             ${avaImgHtml(a)}
                             <strong>${esc(a.name)}</strong>
-                            <small>${a.present ? `\u041D\u0430 \u0442\u0440\u0435\u043D\u0438\u0440\u043E\u0432\u043A\u0435 \xB7 ${slotLabel(a.presentSlot || a.homeSlot)}` : esc(rankTitle(a))}</small>
+                            <small>${a.present ? `${slotLabel(a.presentSlot || a.homeSlot)}${a.subscription && (a.subscription.hasDebt || a.subscription.label === "D") ? " \xB7 D" : a.subscription && a.subscription.label ? ` \xB7 ${esc(a.subscription.label)}` : ""}` : esc(rankTitle(a))}</small>
                         </button>`).join("")}
                 </div>
                 ${state.slotPick ? `
@@ -1864,6 +2032,18 @@
                                 </button>`).join("")}
                         </div>
                         <button type="button" class="ltv-btn ltv-btn--ghost" id="ltv-slot-pick-cancel">\u041E\u0442\u043C\u0435\u043D\u0430</button>
+                    </div>
+                </div>` : ""}
+                ${state.checkoutAsk ? `
+                <div class="ltv-slot-pick" id="ltv-checkout-ask">
+                    <div class="ltv-slot-pick-card ltv-confirm-card">
+                        ${avaImgHtml(state.checkoutAsk)}
+                        <h2>\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043E\u0442\u043C\u0435\u0442\u043A\u0443?</h2>
+                        <p>\u0412\u044B \u0445\u043E\u0442\u0438\u0442\u0435 \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u043E\u0442\u043C\u0435\u0442\u043A\u0443 <strong>${esc(state.checkoutAsk.name)}</strong> \u0441 \u0437\u0430\u043D\u044F\u0442\u0438\u044F?</p>
+                        <div class="ltv-confirm-actions">
+                            <button type="button" class="ltv-btn ltv-btn--primary ltv-btn--lg" id="ltv-checkout-ok">\u041E\u041A</button>
+                            <button type="button" class="ltv-btn ltv-btn--ghost ltv-btn--lg" id="ltv-checkout-cancel">\u041E\u0442\u043C\u0435\u043D\u0430</button>
+                        </div>
                     </div>
                 </div>` : ""}`;
     } else if (state.coachTab === "results") {
@@ -1895,7 +2075,7 @@
                                 ${avaImgHtml(a)}
                                 <div>
                                     <strong class="ltv-name">${esc(a.name)}</strong>
-                                    <div class="ltv-note" style="margin:0">#${a.place || "\u2014"} \xB7 \u041B\u0438\u0433\u0430 \xB7 ${esc(((_b2 = a.rankProgress) == null ? void 0 : _b2.leagueLabel) || "\u0411\u0440\u043E\u043D\u0437\u0430")} \xB7 ${esc(rankTitle(a))} \xB7 ${((_c2 = a.rankProgress) == null ? void 0 : _c2.completed) || 0}/${((_d = a.rankProgress) == null ? void 0 : _d.total) || 20}</div>
+                                    <div class="ltv-note" style="margin:0">${esc(athleteResultsMeta(a))}</div>
                                 </div>
                             </div>
                             <div class="ltv-ex-grid">
@@ -1935,6 +2115,8 @@
                         </article>`;
         }).join("")}</div>`;
       }
+    } else if (state.coachTab === "rating-hall" || state.coachTab === "rating-club") {
+      body = renderCoachRatingTab(state.coachTab === "rating-hall" ? "hall" : "club");
     } else if (state.coachTab === "plan" && state.kioskTablet) {
       state.coachTab = "roster";
       body = '<p class="ltv-empty">\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026</p>';
@@ -1950,9 +2132,11 @@
                         ${state.kioskTablet ? "" : '<button type="button" class="ltv-btn ltv-btn--ghost" id="ltv-back-modes">\u0420\u0435\u0436\u0438\u043C\u044B</button>'}
                     </div>
                 </header>
-                <div class="ltv-tabs">
+                <div class="ltv-tabs${state.kioskTablet ? " ltv-tabs--tablet" : ""}">
                     <button type="button" class="ltv-btn${state.coachTab === "roster" ? " is-active" : ""}" data-tab="roster">\u041D\u0430 \u0442\u0440\u0435\u043D\u0438\u0440\u043E\u0432\u043A\u0435</button>
                     <button type="button" class="ltv-btn${state.coachTab === "results" ? " is-active" : ""}" data-tab="results">\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u044B \u0438 \u0440\u0430\u043D\u0433\u0438</button>
+                    <button type="button" class="ltv-btn${state.coachTab === "rating-hall" ? " is-active" : ""}" data-tab="rating-hall">\u0420\u0435\u0439\u0442\u0438\u043D\u0433 \u0437\u0430\u043B\u0430</button>
+                    <button type="button" class="ltv-btn${state.coachTab === "rating-club" ? " is-active" : ""}" data-tab="rating-club">\u041E\u0431\u0449\u0438\u0439 \u0440\u0435\u0439\u0442\u0438\u043D\u0433</button>
                     ${state.kioskTablet ? "" : `<button type="button" class="ltv-btn${state.coachTab === "plan" ? " is-active" : ""}" data-tab="plan">\u041F\u043B\u0430\u043D</button>`}
                 </div>
                 ${body}
@@ -1977,9 +2161,28 @@
             setStatus(err.message || "\u041E\u0448\u0438\u0431\u043A\u0430 \u043F\u043B\u0430\u043D\u043E\u0432", "error");
           }
         }
+        if (tab === "rating-hall" || tab === "rating-club") {
+          try {
+            setStatus("\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u0435\u043C \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u2026");
+            await ensureCoachRatings(false);
+            setStatus("");
+          } catch (err) {
+            setStatus(err.message || "\u041E\u0448\u0438\u0431\u043A\u0430 \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0430", "error");
+          }
+        }
         render();
       });
     });
+    const ratingSearch = document.getElementById("ltv-rating-search");
+    if (ratingSearch) {
+      ratingSearch.addEventListener("input", () => {
+        state.ratingQuery = ratingSearch.value || "";
+        const box = document.getElementById("ltv-rating-body");
+        if (box) {
+          box.innerHTML = renderCoachRatingList(state.coachTab === "rating-hall" ? "hall" : "club");
+        }
+      });
+    }
     (_a = document.getElementById("ltv-back-modes")) == null ? void 0 : _a.addEventListener("click", () => {
       if (state.kioskTablet) return;
       state.mode = null;
@@ -2053,15 +2256,17 @@
         }
         clearRosterLongPress();
         if (athlete.present) {
-          try {
-            setStatus("\u0421\u043D\u0438\u043C\u0430\u0435\u043C\u2026");
-            const outSlot = athlete.presentSlot || athlete.homeSlot || checkinSlotNow() || pickSlots[0];
-            await doCheckin(athlete, "out", outSlot);
-            setStatus("\u041F\u043E\u0441\u0435\u0449\u0435\u043D\u0438\u0435 \u0441\u043D\u044F\u0442\u043E", "ok");
-            render();
-          } catch (err) {
-            setStatus(err.message || "\u041E\u0448\u0438\u0431\u043A\u0430", "error");
-          }
+          state.checkoutAsk = {
+            key: athlete.key,
+            name: athlete.name,
+            id: athlete.id || 0,
+            photo: athletePhoto(athlete),
+            avatarIndex: athlete.avatarIndex || 1,
+            hasPhoto: athlete.hasPhoto,
+            presentSlot: athlete.presentSlot,
+            homeSlot: athlete.homeSlot
+          };
+          render();
           return;
         }
         const autoSlot = checkinSlotNow();
@@ -2089,6 +2294,40 @@
         render();
       }
     });
+    const checkoutCancel = document.getElementById("ltv-checkout-cancel");
+    if (checkoutCancel) {
+      checkoutCancel.addEventListener("click", () => {
+        state.checkoutAsk = null;
+        render();
+      });
+    }
+    const checkoutAskEl = document.getElementById("ltv-checkout-ask");
+    if (checkoutAskEl) {
+      checkoutAskEl.addEventListener("click", (e) => {
+        if (e.target === e.currentTarget) {
+          state.checkoutAsk = null;
+          render();
+        }
+      });
+    }
+    const checkoutOk = document.getElementById("ltv-checkout-ok");
+    if (checkoutOk) {
+      checkoutOk.addEventListener("click", async () => {
+        const athlete = state.checkoutAsk;
+        if (!athlete) return;
+        try {
+          setStatus("\u0421\u043D\u0438\u043C\u0430\u0435\u043C\u2026");
+          const outSlot = athlete.presentSlot || athlete.homeSlot || checkinSlotNow() || pickSlots[0];
+          state.checkoutAsk = null;
+          await doCheckin(athlete, "out", outSlot);
+          setStatus("\u041F\u043E\u0441\u0435\u0449\u0435\u043D\u0438\u0435 \u0441\u043D\u044F\u0442\u043E", "ok");
+          render();
+        } catch (err) {
+          setStatus(err.message || "\u041E\u0448\u0438\u0431\u043A\u0430", "error");
+          render();
+        }
+      });
+    }
     root().querySelectorAll("[data-pick-slot]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const pick = state.slotPick;
@@ -2117,7 +2356,7 @@
           });
           state.plans = Array.isArray(data.plans) ? data.plans : state.plans;
           state.activePlanId = data.activePlanId || id;
-          if (data.state) state.board = data.state;
+          if (data.state) applyBoard(data.state);
           setStatus("\u041F\u043B\u0430\u043D \u043D\u0430 TV", "ok");
           render();
         } catch (err) {

@@ -35,5 +35,9 @@ if (!legion_coach_verify_password($coach, $password)) {
     exit;
 }
 
-legion_coach_set_authenticated($coach, true);
-echo json_encode(array('success' => true, 'coach' => $coach), JSON_UNESCAPED_UNICODE);
+$token = legion_coach_set_authenticated($coach, true);
+echo json_encode(array(
+    'success' => true,
+    'coach' => $coach,
+    'token' => $token ? $token : '',
+), JSON_UNESCAPED_UNICODE);

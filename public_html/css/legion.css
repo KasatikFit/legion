@@ -155,14 +155,20 @@ h2 {
 }
 
 .legion-site-nav--split {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 0;
     padding: 12px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 8px;
     box-shadow: var(--shadow);
+}
+
+.legion-site-nav--split.is-coaches-open {
+    z-index: 60;
 }
 
 .legion-site-nav__primary {
@@ -233,17 +239,100 @@ h2 {
     line-height: 1.2;
 }
 
+.legion-site-nav__coaches-toggle {
+    margin-left: 0;
+}
+
+.legion-site-nav__coaches-chevron {
+    display: inline-block;
+    width: 0.55em;
+    height: 0.55em;
+    margin-left: 2px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg) translateY(-0.12em);
+    transition: transform 0.2s ease;
+    flex: 0 0 auto;
+}
+
+.legion-site-nav__coaches-toggle[aria-expanded="true"] .legion-site-nav__coaches-chevron {
+    transform: rotate(225deg) translateY(-0.05em);
+}
+
+/* Выезд вниз под строкой навигации */
+.legion-site-nav__coaches {
+    position: relative;
+    z-index: 50;
+    width: 100%;
+    height: auto;
+    max-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: transparent;
+    border: none;
+    border-top: 1px solid transparent;
+    box-shadow: none;
+    opacity: 0;
+    transform: translateY(-8px);
+    transition:
+        max-height 0.32s cubic-bezier(0.2, 0.9, 0.2, 1),
+        opacity 0.22s ease,
+        transform 0.28s cubic-bezier(0.2, 0.9, 0.2, 1),
+        padding 0.28s ease,
+        margin 0.28s ease,
+        border-color 0.2s ease;
+}
+
+.legion-site-nav__coaches.is-open {
+    max-height: 640px;
+    margin-top: 12px;
+    padding-top: 12px;
+    opacity: 1;
+    transform: translateY(0);
+    border-top-color: var(--border);
+    overflow: auto;
+}
+
+.legion-site-nav__coaches-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+}
+
 .legion-site-nav__coaches-label {
-    margin-bottom: 8px;
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--text-muted);
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text);
     letter-spacing: 0.02em;
+}
+
+.legion-site-nav__coaches-close {
+    appearance: none;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--bg-elevated);
+    color: var(--text);
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.legion-site-nav__coaches-close:hover {
+    border-color: var(--red);
+    color: var(--red-bright);
 }
 
 .legion-site-nav__coaches-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
     gap: 8px;
 }
 
@@ -251,10 +340,10 @@ h2 {
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 78px;
-    padding: 10px 8px;
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: 118px;
+    padding: 12px 8px 10px;
     border-radius: 6px;
     border: 1px solid var(--border-strong);
     background: var(--bg-elevated);
@@ -283,15 +372,49 @@ h2 {
 .legion-site-nav__coach-icon {
     font-size: 1.25rem;
     line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    margin: 0 auto;
+}
+
+.legion-site-nav__coach-icon img {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    object-fit: cover;
+    object-position: center center;
+    display: block;
+    margin: 0 auto;
+}
+
+.legion-site-nav__coach-icon img.legion-site-nav__coach-icon-img--mono {
+    object-fit: contain;
+    background: transparent;
+}
+
+.legion-site-nav__coach-icon img:not(.legion-site-nav__coach-icon-img--mono) {
+    object-fit: cover;
+    background: #e8eaee;
 }
 
 .legion-site-nav__coach-name {
     font-size: 0.8rem;
     font-weight: 600;
     line-height: 1.25;
+    min-height: 2.5em;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     word-break: break-word;
     hyphens: auto;
 }
+
+/* Раньше drawer блокировал скролл страницы — для выпадающего блока не нужно */
 
 .legion-site-nav__btn {
     margin: 0;
@@ -324,16 +447,32 @@ h2 {
         padding: 9px 10px;
     }
 
+    .legion-site-nav__coaches-toggle {
+        margin-left: 0;
+        flex: 1 1 100%;
+    }
+
+    .legion-site-nav__coaches.is-open {
+        max-height: 70vh;
+    }
+
     .legion-site-nav__coaches-grid {
-        grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .legion-site-nav__coach-tile {
-        min-height: 72px;
+        min-height: 112px;
+    }
+
+    .legion-site-nav__coach-icon,
+    .legion-site-nav__coach-icon img {
+        width: 52px;
+        height: 52px;
     }
 
     .legion-site-nav__coach-name {
         font-size: 0.76rem;
+        min-height: 2.5em;
     }
 }
 
@@ -2798,7 +2937,8 @@ table:not(.rating-table) {
 /* Print — полностью ч/б (только #000 / #fff) */
 @media print {
     @page {
-        margin: 12mm 10mm;
+        size: A4 portrait;
+        margin: 6mm 5mm;
     }
 
     html, body, #content, #content * {
@@ -2821,12 +2961,99 @@ table:not(.rating-table) {
     .modal-overlay, .site-header, .club-stats, .welcome, .search-bar,
     .coach-benchmark-section, .no-print { display: none !important; }
 
+    /* Режим карточки спортсмена A4 */
+    body.athlete-print-active {
+        background: #fff !important;
+    }
+
+    body.athlete-print-active > *:not(#athlete-print-sheet) {
+        display: none !important;
+    }
+
+    body.athlete-print-active #athlete-print-sheet {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #fff !important;
+        color: #000 !important;
+        -webkit-text-fill-color: #000 !important;
+        page-break-inside: avoid;
+        break-inside: avoid;
+    }
+
+    body.athlete-print-active #athlete-print-sheet,
+    body.athlete-print-active #athlete-print-sheet * {
+        visibility: visible !important;
+        color: #000 !important;
+        -webkit-text-fill-color: #000 !important;
+        box-shadow: none !important;
+    }
+
+    body.athlete-print-active .athlete-print-inner {
+        background: #fff !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    body.athlete-print-active .athlete-print-panel,
+    body.athlete-print-active .athlete-print-stat,
+    body.athlete-print-active .athlete-print-todo-card,
+    body.athlete-print-active .athlete-print-photo-wrap,
+    body.athlete-print-active .athlete-print-bar-track,
+    body.athlete-print-active .athlete-print-table th {
+        background: #fff !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    body.athlete-print-active .athlete-print-bar-fill,
+    body.athlete-print-active .athlete-print-todo-num {
+        background: #000 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    body.athlete-print-active .athlete-print-todo-num {
+        color: #fff !important;
+        -webkit-text-fill-color: #fff !important;
+    }
+
+    body.athlete-print-active .athlete-print-table th {
+        background: #eee !important;
+    }
+
+    body.athlete-print-active .athlete-print-logo,
+    body.athlete-print-active .athlete-print-photo,
+    body.athlete-print-active .athlete-print-qr-img {
+        filter: none !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    body.athlete-print-active .athlete-print-h,
+    body.athlete-print-active .athlete-print-h span {
+        color: #000 !important;
+        border-color: #000 !important;
+        background: #fff !important;
+    }
+
+    body.athlete-print-active .athlete-print-header {
+        border-bottom-color: #000 !important;
+    }
+
     img,
     svg,
     .elite-icon,
     .top25-icon,
     .print-rating-logo {
         filter: grayscale(1) contrast(1.4) !important;
+    }
+
+    body.athlete-print-active img {
+        filter: none !important;
     }
 
     .table-wrap {
@@ -3652,6 +3879,10 @@ table:not(.rating-table) {
 /* —— Модальное окно: ссылки на карточку —— */
 .modal-profile-actions {
     margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
 }
 
 .athlete-modal-card-btn {
@@ -3671,11 +3902,467 @@ table:not(.rating-table) {
     transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
 }
 
-.athlete-modal-card-btn--top {
-    border: 1px solid var(--red);
-    background: transparent;
+.athlete-modal-card-btn--print {
+    margin-left: 0;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    color: var(--text);
+    font: inherit;
+}
+
+.athlete-modal-card-btn--print:hover {
+    border-color: var(--red);
     color: var(--red);
 }
+
+.athlete-profile-actions {
+    margin-top: 12px;
+}
+
+/* —— Печатная карточка A4 (экран скрыт) —— */
+.athlete-print-sheet {
+    display: none;
+}
+
+.athlete-print-inner {
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    width: 100%;
+    min-height: 285mm;
+    height: 285mm;
+    padding: 1mm 1mm 0;
+    font-family: 'Segoe UI', Tahoma, Geneva, sans-serif;
+    color: #111;
+    background: #fff;
+    overflow: hidden;
+}
+
+.athlete-print-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    padding-bottom: 3.5mm;
+    margin-bottom: 4mm;
+    border-bottom: 2.2pt solid #111;
+}
+
+.athlete-print-brand {
+    display: flex;
+    align-items: center;
+    gap: 3mm;
+}
+
+.athlete-print-logo {
+    width: 11mm;
+    height: 11mm;
+    object-fit: contain;
+}
+
+.athlete-print-brand-name {
+    font-weight: 800;
+    font-size: 13.5pt;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1.1;
+}
+
+.athlete-print-brand-sub {
+    margin-top: 1mm;
+    font-size: 8.5pt;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #333;
+}
+
+.athlete-print-kicker {
+    display: block;
+    font-size: 7.5pt;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #444;
+    margin-bottom: 1mm;
+}
+
+.athlete-print-date {
+    font-size: 10pt;
+    font-weight: 600;
+    text-align: right;
+    align-self: center;
+}
+
+.athlete-print-hero {
+    display: grid;
+    grid-template-columns: 32mm 1fr;
+    gap: 4.5mm;
+    align-items: stretch;
+    margin-bottom: 4mm;
+}
+
+.athlete-print-hero--nophoto {
+    grid-template-columns: 1fr;
+}
+
+.athlete-print-photo-wrap {
+    border: 1.8pt solid #111;
+    padding: 1.4mm;
+    background: #fff;
+}
+
+.athlete-print-photo {
+    display: block;
+    width: 100%;
+    height: 32mm;
+    object-fit: cover;
+}
+
+.athlete-print-hero-main {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+}
+
+.athlete-print-name {
+    margin: 0 0 1.5mm;
+    font-size: 20pt;
+    line-height: 1.05;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+}
+
+.athlete-print-meta {
+    margin: 0 0 3mm;
+    font-size: 9.5pt;
+    line-height: 1.3;
+}
+
+.athlete-print-stat-row {
+    display: grid;
+    grid-template-columns: 22mm 22mm 1fr;
+    gap: 2.5mm;
+}
+
+.athlete-print-stat {
+    border: 1.2pt solid #111;
+    padding: 2mm 2.4mm;
+    min-height: 14mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.athlete-print-stat-label {
+    font-size: 7pt;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #444;
+}
+
+.athlete-print-stat-value {
+    font-size: 18pt;
+    font-weight: 800;
+    line-height: 1;
+}
+
+.athlete-print-stat-value--text {
+    font-size: 11pt;
+    line-height: 1.15;
+    margin-top: 1mm;
+}
+
+.athlete-print-panel {
+    border: 1.2pt solid #111;
+    padding: 3mm 3.2mm 3.2mm;
+}
+
+.athlete-print-section--ranks {
+    margin-bottom: 3.5mm;
+    flex: 0 0 auto;
+}
+
+.athlete-print-h {
+    position: relative;
+    margin: 0 0 2.8mm;
+    font-size: 9pt;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    border-bottom: 1pt solid #111;
+    line-height: 1;
+    padding-bottom: 2mm;
+}
+
+.athlete-print-h span {
+    display: inline-block;
+    padding-right: 2mm;
+}
+
+.athlete-print-blurb {
+    margin: 0 0 2.8mm;
+    font-size: 8.5pt;
+    line-height: 1.35;
+    color: #222;
+}
+
+.athlete-print-rank-head {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 4mm;
+    align-items: end;
+    margin-bottom: 3mm;
+}
+
+.athlete-print-rank-title {
+    margin: 0;
+    font-size: 14pt;
+    font-weight: 800;
+    line-height: 1.15;
+}
+
+.athlete-print-rank-sub,
+.athlete-print-next,
+.athlete-print-todo-lead,
+.athlete-print-col-note {
+    margin: 1mm 0 0;
+    font-size: 8.5pt;
+    line-height: 1.3;
+    color: #333;
+}
+
+.athlete-print-todo-lead {
+    margin: 0 0 2mm;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-size: 8pt;
+}
+
+.athlete-print-bar {
+    display: flex;
+    align-items: center;
+    gap: 2.5mm;
+}
+
+.athlete-print-bar-track {
+    flex: 1;
+    height: 3.2mm;
+    border: 1pt solid #111;
+    background: #fff;
+    overflow: hidden;
+}
+
+.athlete-print-bar-fill {
+    height: 100%;
+    background: #111;
+}
+
+.athlete-print-bar-meta {
+    font-size: 9pt;
+    font-weight: 700;
+    min-width: 14mm;
+    text-align: right;
+}
+
+.athlete-print-todo-grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2mm;
+}
+
+.athlete-print-todo-grid:has(li:nth-child(1):last-child) {
+    grid-template-columns: 1fr;
+}
+
+.athlete-print-todo-grid:has(li:nth-child(2):last-child) {
+    grid-template-columns: repeat(2, 1fr);
+}
+
+.athlete-print-todo-grid:has(li:nth-child(3):last-child) {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.athlete-print-todo-grid:has(li:nth-child(4):last-child) {
+    grid-template-columns: repeat(4, 1fr);
+}
+
+.athlete-print-todo-card {
+    border: 1pt solid #111;
+    min-height: 22mm;
+    padding: 2mm;
+    display: flex;
+    flex-direction: column;
+    gap: 1mm;
+}
+
+.athlete-print-todo-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 5mm;
+    height: 5mm;
+    background: #111;
+    color: #fff !important;
+    -webkit-text-fill-color: #fff !important;
+    font-size: 7.5pt;
+    font-weight: 800;
+}
+
+.athlete-print-todo-name {
+    font-size: 8.5pt;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.athlete-print-todo-desc {
+    font-size: 7pt;
+    line-height: 1.25;
+    color: #444;
+}
+
+.athlete-print-cols {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 3.5mm;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-bottom: 3mm;
+}
+
+.athlete-print-col {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+}
+
+.athlete-print-col--results .athlete-print-table {
+    flex: 1;
+    height: 100%;
+}
+
+.athlete-print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9.5pt;
+}
+
+.athlete-print-table th,
+.athlete-print-table td {
+    border: 1pt solid #111;
+    padding: 2.4mm 2.2mm;
+    text-align: left;
+    vertical-align: middle;
+}
+
+.athlete-print-table th {
+    background: #eee;
+    font-size: 7.5pt;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    font-weight: 800;
+}
+
+.athlete-print-td-ex {
+    font-weight: 600;
+}
+
+.athlete-print-td-num {
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    width: 18%;
+}
+
+.athlete-print-col-note {
+    margin: 0 0 2mm;
+}
+
+.athlete-print-progress-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    font-size: 8pt;
+    line-height: 1.25;
+}
+
+.athlete-print-progress-list li {
+    margin: 0;
+    padding: 1.6mm 0;
+    border-top: 0.7pt solid #bbb;
+}
+
+.athlete-print-progress-list li:first-child {
+    border-top: 0;
+}
+
+.athlete-print-empty {
+    margin: 0;
+    font-size: 9pt;
+    color: #444;
+}
+
+.athlete-print-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 4mm;
+    margin-top: auto;
+    padding-top: 3mm;
+    border-top: 1.6pt solid #111;
+    flex: 0 0 auto;
+}
+
+.athlete-print-site {
+    font-weight: 800;
+    font-size: 11pt;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.athlete-print-qr-hint {
+    margin-top: 1.5mm;
+    font-size: 8pt;
+    color: #333;
+    max-width: 90mm;
+}
+
+.athlete-print-qr {
+    border: 1.2pt solid #111;
+    padding: 1.5mm;
+    flex-shrink: 0;
+}
+
+.athlete-print-qr-img {
+    width: 28mm;
+    height: 28mm;
+    display: block;
+}
+
+.athlete-print-page {
+    box-sizing: border-box;
+}
+
+.athlete-print-page--break {
+    page-break-after: always;
+    break-after: page;
+}
+
+.athlete-print-page .athlete-print-inner {
+    min-height: 285mm;
+    height: 285mm;
+}
+
 
 .athlete-modal-card-btn--top:hover {
     background: rgba(196, 30, 58, 0.08);

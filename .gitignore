@@ -12,7 +12,15 @@ public_html/api/pilot_db_config.php
 public_html/api/report_token_config.php
 public_html/api/yandex_gpt_config.php
 public_html/api/board_sheets.php
+public_html/api/moyklass.php
+public_html/api/events_admin_config.php
 public_html/api/data/*.sqlite
+
+# Локальный мусор / временное
+android-legion/compile-tv.log
+body_lb.txt
+tmp_mb_extract/
+*.log
 public_html/images/pilot-athletes/*
 !public_html/images/pilot-athletes/.gitkeep
 public_html/images/coach-athletes/*

@@ -686,7 +686,20 @@ const LegionCore = {
         Object.keys(ranks || {}).forEach((key) => {
             const marks = this.normalizeRankMarksValue(ranks[key]);
             if (!marks) return;
-            normalized[this.normalizePersonName(key)] = marks;
+            const raw = String(key || '');
+            const colon = raw.indexOf(':');
+            // scoped ключ slug:ФИО — нормализуем только ФИО, иначе lookup не находит
+            if (colon > 0) {
+                const slug = raw.slice(0, colon);
+                const namePart = this.normalizePersonName(raw.slice(colon + 1));
+                normalized[slug + ':' + namePart] = marks;
+                // unscoped fallback, если ещё нет более полного
+                if (!normalized[namePart] || marks.some((m) => m)) {
+                    normalized[namePart] = marks;
+                }
+            } else {
+                normalized[this.normalizePersonName(raw)] = marks;
+            }
         });
         return normalized;
     },
@@ -694,7 +707,23 @@ const LegionCore = {
     applyRankData(rankData, athletesData = []) {
         this.state.rankData = rankData || {};
         athletesData.forEach((a) => {
-            a.rankMarks = this.lookupRankMarks(a.name, a.coachSlug);
+            const fromMap = this.lookupRankMarks(a.name, a.coachSlug);
+            if (fromMap) {
+                a.rankMarks = fromMap;
+                return;
+            }
+            // Не затираем marks с API/тренировки, если ключ в rankData не совпал
+            const kept = this.normalizeRankMarksValue(a.rankMarks);
+            if (kept) {
+                a.rankMarks = kept;
+                const norm = this.normalizePersonName(a.name);
+                if (a.coachSlug) {
+                    this.state.rankData[a.coachSlug + ':' + norm] = kept;
+                }
+                this.state.rankData[norm] = kept;
+            } else {
+                a.rankMarks = null;
+            }
         });
     },
 
@@ -2586,7 +2615,7 @@ const LegionCore = {
             a.name === name && (!slug || a.coachSlug === slug)
         ) || this.state.athletesData.find((a) => a.name === name);
         if (athlete) {
-            if (typeof window.openAthleteModal === 'function') {
+        if (typeof window.openAthleteModal === 'function') {
                 window.openAthleteModal(name, slug || athlete.coachSlug);
             }
             return;

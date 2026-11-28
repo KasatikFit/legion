@@ -42,9 +42,32 @@ function legion_pilot_db_config() {
     return $config;
 }
 
+/**
+ * PDO жив? После долгих HTTP (МойКласс) MySQL часто рвёт wait_timeout → 2006 gone away.
+ */
+function legion_pilot_db_pdo_alive(PDO $pdo) {
+    try {
+        $pdo->query('SELECT 1');
+        return true;
+    } catch (Exception $e) {
+        return false;
+    }
+}
+
+/** Сбросить кэш PDO (следующий legion_pilot_db_pdo() откроет заново). */
+function legion_pilot_db_pdo_reset() {
+    $GLOBALS['__legion_pilot_db_force_reconnect'] = true;
+}
+
 function legion_pilot_db_pdo() {
     static $pdo = null;
     static $initialized = false;
+
+    $force = !empty($GLOBALS['__legion_pilot_db_force_reconnect']);
+    if ($force) {
+        $GLOBALS['__legion_pilot_db_force_reconnect'] = false;
+        $pdo = null;
+    }
 
     if ($pdo instanceof PDO) {
         return $pdo;
@@ -62,7 +85,15 @@ function legion_pilot_db_pdo() {
             $pdo = new PDO($dsn, $cfg['user'], $cfg['pass'], array(
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_TIMEOUT => 10,
             ));
+            // Чуть дольше держим соединение на время пачек API МойКласс
+            try {
+                $pdo->exec('SET SESSION wait_timeout=600');
+                $pdo->exec('SET SESSION interactive_timeout=600');
+            } catch (Exception $e) {
+                // нет прав на SESSION — не критично, есть auto-reconnect выше
+            }
         } else {
             $dir = dirname($cfg['path']);
             if (!is_dir($dir)) {
@@ -86,6 +117,19 @@ function legion_pilot_db_pdo() {
     }
 
     return $pdo;
+}
+
+/** Явно проверить/переоткрыть PDO после долгой внешней работы (МойКласс и т.п.). */
+function legion_pilot_db_ensure_alive() {
+    $pdo = legion_pilot_db_pdo();
+    if (!($pdo instanceof PDO)) {
+        return null;
+    }
+    if (legion_pilot_db_pdo_alive($pdo)) {
+        return $pdo;
+    }
+    legion_pilot_db_pdo_reset();
+    return legion_pilot_db_pdo();
 }
 
 function legion_pilot_db_enabled() {
@@ -651,6 +695,10 @@ function legion_pilot_db_write_dataset(PDO $pdo, array $data, $touchUpdatedAt = 
         ');
     }
 
+    $selectAthleteById = $pdo->prepare(
+        'SELECT id, name FROM pilot_athletes WHERE coach_slug = ? AND id = ? LIMIT 1'
+    );
+
     foreach ($athletes as $row) {
         if (!is_array($row) || empty($row['name'])) {
             continue;
@@ -662,11 +710,28 @@ function legion_pilot_db_write_dataset(PDO $pdo, array $data, $touchUpdatedAt = 
             $birthdate = (string) $row['birthdate'];
         }
 
-        $selectAthlete->execute(array($coachSlug, $name));
-        $found = $selectAthlete->fetch();
-        if ($found) {
-            $athleteId = (int) $found['id'];
+        // Сначала по id — иначе при рассинхроне ФИО создаётся дубль, а рейтинг читает старую карточку
+        $athleteId = 0;
+        $rowId = !empty($row['id']) ? (int) $row['id'] : 0;
+        if ($rowId > 0) {
+            $selectAthleteById->execute(array($coachSlug, $rowId));
+            $byId = $selectAthleteById->fetch();
+            if ($byId) {
+                $athleteId = (int) $byId['id'];
+            }
+        }
+        if ($athleteId <= 0) {
+            $selectAthlete->execute(array($coachSlug, $name));
+            $found = $selectAthlete->fetch();
+            if ($found) {
+                $athleteId = (int) $found['id'];
+            }
+        }
+        if ($athleteId > 0) {
             $updateAthlete->execute(array($photo, $birthdate, $athleteId));
+            // Подтянуть ФИО, если нормализовали
+            $pdo->prepare('UPDATE pilot_athletes SET name = ? WHERE id = ? AND coach_slug = ?')
+                ->execute(array($name, $athleteId, $coachSlug));
         } else {
             $insertAthlete->execute(array($coachSlug, $name, $photo, $birthdate, $now));
             $athleteId = (int) $pdo->lastInsertId();
@@ -914,7 +979,7 @@ function legion_pilot_db_load_all_rank_history() {
     return $out;
 }
 
-function legion_pilot_db_find_athlete_id_by_name(PDO $pdo, $name) {
+function legion_pilot_db_find_athlete_id_by_name(PDO $pdo, $name, $coachSlug = '') {
     if (!function_exists('legion_normalize_person_name')) {
         require_once __DIR__ . '/ranks_lib.php';
     }
@@ -922,8 +987,16 @@ function legion_pilot_db_find_athlete_id_by_name(PDO $pdo, $name) {
     if ($normName === '') {
         return 0;
     }
-    $stmt = $pdo->prepare('SELECT id FROM pilot_athletes WHERE name = ? ORDER BY id ASC LIMIT 1');
-    $stmt->execute(array($normName));
+    $coachSlug = trim((string) $coachSlug);
+    if ($coachSlug !== '') {
+        $stmt = $pdo->prepare(
+            'SELECT id FROM pilot_athletes WHERE coach_slug = ? AND name = ? AND archived_at IS NULL ORDER BY id ASC LIMIT 1'
+        );
+        $stmt->execute(array($coachSlug, $normName));
+    } else {
+        $stmt = $pdo->prepare('SELECT id FROM pilot_athletes WHERE name = ? ORDER BY id ASC LIMIT 1');
+        $stmt->execute(array($normName));
+    }
     $row = $stmt->fetch();
     return $row ? (int) $row['id'] : 0;
 }
@@ -1114,6 +1187,90 @@ function legion_pilot_db_append_rank_history_entries(array $entries) {
     }
 
     return $inserted;
+}
+
+/**
+ * Точечно обновить результат упражнения (без rewrite всей группы).
+ */
+function legion_pilot_db_upsert_result(PDO $pdo, $athleteId, $exercise, $value) {
+    $athleteId = (int) $athleteId;
+    $exercise = (string) $exercise;
+    $value = (float) $value;
+    if ($athleteId <= 0 || $exercise === '') {
+        throw new InvalidArgumentException('Нужны athleteId и exercise');
+    }
+    $now = legion_pilot_db_now_sql();
+    $driver = legion_pilot_db_config()['driver'];
+    if ($driver === 'mysql') {
+        $stmt = $pdo->prepare('
+            INSERT INTO pilot_results (athlete_id, exercise, value, updated_at) VALUES (?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = VALUES(updated_at)
+        ');
+    } else {
+        $stmt = $pdo->prepare('
+            INSERT INTO pilot_results (athlete_id, exercise, value, updated_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(athlete_id, exercise) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        ');
+    }
+    $stmt->execute(array($athleteId, $exercise, $value, $now));
+}
+
+/** Текущее значение упражнения из БД. */
+function legion_pilot_db_get_result(PDO $pdo, $athleteId, $exercise) {
+    $stmt = $pdo->prepare('SELECT value FROM pilot_results WHERE athlete_id = ? AND exercise = ? LIMIT 1');
+    $stmt->execute(array((int) $athleteId, (string) $exercise));
+    $row = $stmt->fetch();
+    return $row ? (float) $row['value'] : 0.0;
+}
+
+/** Точечно записать все 60 rank marks одного атлета. */
+function legion_pilot_db_upsert_marks(PDO $pdo, $athleteId, array $marks) {
+    $athleteId = (int) $athleteId;
+    if ($athleteId <= 0) {
+        throw new InvalidArgumentException('Нужен athleteId');
+    }
+    $marks = legion_pilot_normalize_marks($marks);
+    $driver = legion_pilot_db_config()['driver'];
+    if ($driver === 'mysql') {
+        $stmt = $pdo->prepare('
+            INSERT INTO pilot_rank_marks (athlete_id, mark_index, value) VALUES (?, ?, ?)
+            ON DUPLICATE KEY UPDATE value = VALUES(value)
+        ');
+    } else {
+        $stmt = $pdo->prepare('
+            INSERT INTO pilot_rank_marks (athlete_id, mark_index, value) VALUES (?, ?, ?)
+            ON CONFLICT(athlete_id, mark_index) DO UPDATE SET value = excluded.value
+        ');
+    }
+    for ($i = 0; $i < 60; $i++) {
+        $stmt->execute(array($athleteId, $i, (int) $marks[$i]));
+    }
+}
+
+/** Добавить запись в pilot_history. */
+function legion_pilot_db_insert_history_entry(PDO $pdo, array $entry) {
+    $athleteId = isset($entry['athleteId']) ? (int) $entry['athleteId'] : 0;
+    if ($athleteId <= 0) {
+        return false;
+    }
+    $id = isset($entry['id']) ? (string) $entry['id'] : (
+        function_exists('random_bytes') ? bin2hex(random_bytes(8)) : uniqid('h', true)
+    );
+    $createdAt = legion_pilot_db_now_sql();
+    $stmt = $pdo->prepare('
+        INSERT INTO pilot_history (id, athlete_id, exercise, old_val, new_val, diff, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    ');
+    $stmt->execute(array(
+        $id,
+        $athleteId,
+        isset($entry['exercise']) ? (string) $entry['exercise'] : '',
+        isset($entry['oldVal']) ? (float) $entry['oldVal'] : 0,
+        isset($entry['newVal']) ? (float) $entry['newVal'] : 0,
+        isset($entry['diff']) ? (float) $entry['diff'] : 0,
+        $createdAt,
+    ));
+    return true;
 }
 
 function legion_pilot_db_migrate_rank_history_from_json(PDO $pdo) {

@@ -30,10 +30,14 @@ $value = isset($payload['value']) ? $payload['value'] : null;
 try {
     $coach = legion_board_assert_trial_coach($coach);
     $data = legion_pilot_update_result($name, $exercise, $value, $coach, $athleteId);
-    legion_board_notify_result($coach, $name, $exercise, $value, $athleteId);
+    $prev = isset($data['previousValue']) ? $data['previousValue'] : null;
+    legion_board_notify_result($coach, $name, $exercise, $value, $athleteId, $prev);
     echo json_encode(array(
         'success' => true,
         'updatedAt' => isset($data['updatedAt']) ? $data['updatedAt'] : '',
+        'verifiedValue' => isset($data['verifiedValue']) ? $data['verifiedValue'] : null,
+        'persist' => isset($data['persist']) ? $data['persist'] : 'point-upsert',
+        'athleteId' => isset($data['athleteId']) ? (int) $data['athleteId'] : 0,
         'state' => legion_board_build_public_state($coach),
     ), JSON_UNESCAPED_UNICODE);
 } catch (InvalidArgumentException $e) {

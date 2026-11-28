@@ -1,9 +1,9 @@
 <?php
 /**
- * Пробный ТВ-борд тренировки — группа Касаткина.
- * /tv → вход → Тренер | TV
- * /tv?mode=tv → публичное табло (APK приставки), без пароля
- * /tv?mode=tablet → киоск планшета
+ * ТВ / планшет борд тренировки (kasatkin, zubchenko-aleksandr).
+ * /tv → выбор тренера + пароль → Тренер | TV
+ * /tv?mode=tv → выбор тренера → публичное табло (без пароля)
+ * /tv?mode=tablet → выбор тренера + пароль → киоск планшета
  *
  * engine=modern|compat|auto (по умолчанию auto для TV):
  * клиент сам выбирает legion-tv.js или .compat.js по поддержке ?? / ?.
@@ -16,9 +16,13 @@ $coachSlug = legion_board_trial_coach();
 $coachMeta = legion_coach_meta($coachSlug);
 $legionVer = legion_asset_version();
 $authConfigured = legion_coach_auth_is_configured($coachSlug);
+$boardCoaches = legion_board_coach_picker_list();
 $preferMode = isset($_GET['mode']) ? strtolower(trim((string) $_GET['mode'])) : '';
 $isTvKiosk = ($preferMode === 'tv');
-$pageTitle = 'ТВ · ' . $coachMeta['name'];
+$isTabletKiosk = ($preferMode === 'tablet');
+$pageTitle = $isTabletKiosk
+    ? 'Планшет · Легион силы'
+    : ('ТВ · ' . $coachMeta['name']);
 
 $engineParam = isset($_GET['engine']) ? strtolower(trim((string) $_GET['engine'])) : '';
 if ($engineParam !== 'modern' && $engineParam !== 'compat' && $engineParam !== 'auto') {
@@ -81,6 +85,7 @@ if ($engineParam !== 'modern' && $engineParam !== 'compat' && $engineParam !== '
         coachSlug: <?php echo json_encode($coachSlug, JSON_UNESCAPED_UNICODE); ?>,
         coachName: <?php echo json_encode($coachMeta['name'], JSON_UNESCAPED_UNICODE); ?>,
         authConfigured: <?php echo $authConfigured ? 'true' : 'false'; ?>,
+        boardCoaches: <?php echo json_encode($boardCoaches, JSON_UNESCAPED_UNICODE); ?>,
         preferMode: <?php echo json_encode($preferMode, JSON_UNESCAPED_UNICODE); ?>,
         enginePrefer: <?php echo json_encode($engineParam, JSON_UNESCAPED_UNICODE); ?>,
         assetVer: <?php echo (int) $legionVer; ?>

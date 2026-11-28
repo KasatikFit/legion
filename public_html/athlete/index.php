@@ -62,6 +62,8 @@ echo $coachSlug !== '' ? ' data-coach-slug="' . htmlspecialchars($coachSlug, ENT
         </div>
     </div>
 
+    <?php require __DIR__ . '/../athlete-print-sheet.php'; ?>
+
     <?php require __DIR__ . '/../scripts-legion.php'; ?>
     <script src="/js/legion-athlete.js?v=<?php echo (int) $legionVer; ?>" defer></script>
     <script>

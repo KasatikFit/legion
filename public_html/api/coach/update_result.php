@@ -34,11 +34,17 @@ $value = isset($payload['value']) ? $payload['value'] : null;
 
 try {
     $data = legion_pilot_update_result($name, $exercise, $value, $coach, $athleteId);
+    require_once dirname(__DIR__) . '/board_lib.php';
+    $prev = isset($data['previousValue']) ? $data['previousValue'] : null;
+    legion_board_notify_result($coach, $name, $exercise, $value, $athleteId, $prev);
     echo json_encode(array(
         'success' => true,
         'updatedAt' => $data['updatedAt'],
         'history' => isset($data['history']) ? $data['history'] : array(),
         'achievements' => isset($data['achievements']) ? $data['achievements'] : array(),
+        'verifiedValue' => isset($data['verifiedValue']) ? $data['verifiedValue'] : null,
+        'persist' => isset($data['persist']) ? $data['persist'] : 'dataset',
+        'athleteId' => isset($data['athleteId']) ? (int) $data['athleteId'] : 0,
     ), JSON_UNESCAPED_UNICODE);
 } catch (InvalidArgumentException $e) {
     http_response_code(400);

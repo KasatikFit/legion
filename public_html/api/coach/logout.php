@@ -13,6 +13,7 @@ if ($coach === '' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
 try {
     $coach = legion_coach_normalize_slug($coach);
+    // Токен тоже сбрасываем (header/query), иначе logout только чистил PHP-сессию
     legion_coach_set_authenticated($coach, false);
 } catch (InvalidArgumentException $e) {
     http_response_code(400);

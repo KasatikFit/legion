@@ -900,8 +900,90 @@
     color: var(--text-muted);
 }
 
+.pilot-avatar-emoji {
+    display: none;
+}
+
+.pilot-print-panel {
+    margin-top: 8px;
+}
+
+.pilot-print-note {
+    margin: 0 0 14px;
+    color: var(--muted, #888);
+    font-size: 0.92rem;
+    line-height: 1.4;
+}
+
+.pilot-print-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 14px;
+}
+
+.pilot-print-count {
+    font-size: 0.9rem;
+    color: var(--muted, #888);
+    margin-left: 4px;
+}
+
+.pilot-print-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 8px;
+}
+
+.pilot-print-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-elevated);
+    cursor: pointer;
+    user-select: none;
+}
+
+.pilot-print-item:hover {
+    border-color: var(--border-strong, #666);
+}
+
+.pilot-print-check {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+.pilot-print-item-photo {
+    flex-shrink: 0;
+}
+
+.pilot-print-item-photo .pilot-avatar-slot--row,
+.pilot-print-item-photo .pilot-avatar-slot {
+    width: 40px;
+    height: 40px;
+}
+
+.pilot-print-item-name {
+    font-weight: 600;
+    font-size: 0.95rem;
+    line-height: 1.25;
+    min-width: 0;
+}
+
 .pilot-photos-panel {
     margin: 12px 0 20px;
+}
+
+.pilot-photos-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin: 0 0 14px;
 }
 
 .pilot-photos-note {
@@ -1046,7 +1128,7 @@
 
 .pilot-avatar-slot img.is-broken + .pilot-avatar-emoji,
 .photo-frame img.is-broken + .pilot-avatar-emoji--modal {
-    display: inline-flex;
+    display: none;
 }
 
 .pilot-avatar-emoji--modal {
@@ -1343,12 +1425,47 @@
     }
 }
 
-/* --- Профиль: дата рождения / возраст --- */
+/* --- Спортсмены: фото / ДР / архив --- */
 
+.pilot-parents-panel {
+    margin-top: 8px;
+}
+
+.pilot-parents-resets {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.pilot-athletes-panel {
+    margin-top: 8px;
+}
+
+.pilot-athletes-note,
 .pilot-profile-note {
     margin: 0 0 12px;
     color: var(--text-muted);
     font-size: 0.88rem;
+}
+
+.pilot-archive-panel .pilot-archive-note {
+    margin: 0 0 14px;
+}
+
+.pilot-archive-table .col-actions {
+    white-space: normal;
+}
+
+.pilot-archive-table .col-actions .pilot-btn {
+    margin: 2px 6px 2px 0;
+}
+
+.pilot-profile-table .col-actions {
+    white-space: nowrap;
+}
+
+.pilot-profile-table .col-actions .pilot-btn {
+    margin: 2px 4px 2px 0;
 }
 
 .pilot-profile-table-wrap {
@@ -1372,6 +1489,589 @@
     white-space: nowrap;
 }
 
+.pilot-profile-photo-cell {
+    width: 7.5rem;
+    vertical-align: middle;
+}
+
+.pilot-profile-photo-cell .pilot-avatar-slot,
+.pilot-profile-photo-cell .pilot-photo-img--row {
+    display: block;
+    margin: 0 auto 6px;
+}
+
+.pilot-profile-photo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    justify-content: center;
+}
+
 .pilot-add-row .pilot-new-birthdate {
     flex: 0 0 auto;
+}
+
+/* --- Планы занятий (kasatkin / TV) --- */
+
+.pilot-plans-panel {
+    margin-top: 8px;
+}
+
+.pilot-plans-note {
+    margin: 0 0 14px;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+.pilot-plans-editor {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    background: var(--surface);
+    margin-bottom: 16px;
+}
+
+.pilot-plans-fields {
+    display: grid;
+    grid-template-columns: minmax(140px, 180px) 1fr;
+    gap: 10px;
+}
+
+.pilot-plans-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.pilot-plans-list {
+    display: grid;
+    gap: 10px;
+}
+
+.pilot-plan-card {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    background: var(--surface);
+}
+
+.pilot-plan-card.is-active {
+    border-color: rgba(201, 150, 58, 0.55);
+    box-shadow: inset 0 0 0 1px rgba(201, 150, 58, 0.2);
+}
+
+.pilot-plan-card-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    align-items: baseline;
+    margin-bottom: 6px;
+}
+
+.pilot-plan-card-head span {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+.pilot-plan-card-preview {
+    margin: 0 0 10px;
+    color: var(--text-muted);
+    font-size: 0.88rem;
+    line-height: 1.4;
+}
+
+.pilot-plan-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.pilot-import-status.is-ok {
+    color: #2f7d32;
+}
+
+@media (max-width: 700px) {
+    .pilot-plans-fields {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* --- Посещаемость (kasatkin) --- */
+
+.pilot-attendance-panel {
+    margin-top: 8px;
+}
+
+.pilot-att-body {
+    margin-top: 14px;
+    display: grid;
+    gap: 12px;
+}
+
+.pilot-att-subs {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    display: grid;
+    gap: 10px;
+}
+
+.pilot-att-title {
+    margin: 0;
+    font-size: 1.05rem;
+}
+
+.pilot-att-group {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    background: var(--surface);
+}
+
+.pilot-att-group-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.pilot-att-group-head span {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+.pilot-att-list {
+    margin: 0;
+    padding-left: 1.1em;
+    color: var(--text);
+    line-height: 1.45;
+}
+
+.pilot-att-list .is-muted {
+    color: var(--text-muted);
+    list-style: none;
+    margin-left: -1.1em;
+}
+
+.pilot-att-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    background: rgba(20, 16, 12, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.pilot-att-modal[hidden] {
+    display: none !important;
+}
+
+.pilot-att-modal-card {
+    position: relative;
+    width: min(420px, 100%);
+    max-height: min(90vh, 820px);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 16px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.pilot-att-busy {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.88);
+    border-radius: 14px;
+}
+
+.pilot-att-busy[hidden] {
+    display: none !important;
+}
+
+.pilot-att-busy-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 20px;
+    text-align: center;
+}
+
+.pilot-att-busy-inner p {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--text, #1a1a22);
+}
+
+.pilot-att-spinner {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: 4px solid rgba(200, 16, 46, 0.18);
+    border-top-color: var(--accent, #c8102e);
+    animation: pilot-att-spin 0.75s linear infinite;
+}
+
+@keyframes pilot-att-spin {
+    to { transform: rotate(360deg); }
+}
+
+.pilot-att-modal-card--wide {
+    width: min(640px, 100%);
+}
+
+.pilot-att-modal-card h3 {
+    margin: 0 0 8px;
+    flex: 0 0 auto;
+}
+
+.pilot-att-modal-card > .pilot-plans-note {
+    flex: 0 0 auto;
+}
+
+.pilot-att-modal-card > .pilot-plans-actions {
+    flex: 0 0 auto;
+    margin-top: 4px;
+}
+
+.pilot-att-preview {
+    margin: 0 0 12px;
+    display: grid;
+    gap: 8px;
+    font-size: 0.92rem;
+    color: var(--text-muted);
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: min(60vh, 520px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding-right: 2px;
+}
+
+.pilot-att-row {
+    display: grid;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-elevated, var(--surface));
+}
+
+.pilot-att-row.is-auto {
+    border-color: rgba(34, 140, 72, 0.35);
+    background: rgba(34, 140, 72, 0.08);
+}
+
+.pilot-att-row.is-done {
+    opacity: 0.72;
+}
+
+.pilot-att-row.is-missing {
+    border-color: rgba(200, 16, 46, 0.35);
+    background: rgba(200, 16, 46, 0.06);
+}
+
+.pilot-att-row.is-confirm {
+    border-color: rgba(200, 140, 20, 0.45);
+    background: rgba(200, 140, 20, 0.08);
+}
+
+.pilot-att-link-btn {
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 0.95rem;
+    pointer-events: auto;
+    touch-action: manipulation;
+    flex: 0 0 auto;
+}
+
+.pilot-att-confirm-list {
+    display: grid;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.pilot-att-confirm-item {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border: 1px solid rgba(200, 140, 20, 0.35);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.55);
+}
+
+.pilot-att-confirm-fio {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.pilot-att-confirm-label {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+.pilot-att-confirm-fio strong {
+    color: var(--text);
+    font-size: 1rem;
+    word-break: break-word;
+}
+
+.pilot-att-mk-links {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+}
+
+.pilot-att-mk-links .pilot-att-preview {
+    max-height: min(55vh, 480px);
+}
+
+.pilot-att-mk-user-select {
+    width: 100%;
+    max-width: 100%;
+    margin-top: 6px;
+}
+
+.pilot-att-mk-search-wrap {
+    position: relative;
+    margin-top: 6px;
+}
+
+.pilot-att-mk-user-search {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.95rem;
+}
+
+.pilot-att-mk-suggest {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 5;
+    max-height: 220px;
+    overflow: auto;
+    display: grid;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface, #fff);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.12);
+}
+
+.pilot-att-mk-suggest[hidden] {
+    display: none !important;
+}
+
+.pilot-att-mk-suggest-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.92rem;
+}
+
+.pilot-att-mk-suggest-item:hover,
+.pilot-att-mk-suggest-item:focus {
+    background: rgba(34, 140, 72, 0.12);
+    outline: none;
+}
+
+.pilot-att-mk-suggest-empty {
+    padding: 8px 10px;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+.pilot-att-row-main {
+    display: grid;
+    gap: 2px;
+}
+
+.pilot-att-row-main strong {
+    color: var(--text);
+}
+
+.pilot-att-row-msg {
+    font-size: 0.85rem;
+}
+
+.pilot-att-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.pilot-att-pay-wrap {
+    display: grid;
+    gap: 4px;
+    flex: 1 1 220px;
+    min-width: 180px;
+}
+
+.pilot-att-pay-label {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+.pilot-att-pay-select {
+    width: 100%;
+    min-width: 160px;
+    min-height: 40px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.92rem;
+}
+
+.pilot-att-row.is-confirm .pilot-att-pay-select {
+    border-color: rgba(200, 140, 20, 0.55);
+}
+
+.pilot-att-custom {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.pilot-att-custom input {
+    width: 110px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+}
+
+.pilot-att-mark-badge {
+    font-weight: 600;
+    color: var(--text);
+}
+
+.pilot-att-families {
+    margin-top: 4px;
+    padding: 0;
+    overflow: hidden;
+}
+
+.pilot-att-family-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.pilot-att-family-toggle-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.pilot-att-family-toggle-meta {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.pilot-att-family-chevron {
+    width: 0.55em;
+    height: 0.55em;
+    border-right: 2px solid var(--text-muted);
+    border-bottom: 2px solid var(--text-muted);
+    transform: rotate(45deg);
+    transition: transform 0.15s ease;
+    flex: 0 0 auto;
+    margin-right: 4px;
+}
+
+.pilot-att-families.is-open .pilot-att-family-chevron {
+    transform: rotate(-135deg);
+    margin-top: 4px;
+}
+
+.pilot-att-family-panel {
+    padding: 0 14px 14px;
+    display: grid;
+    gap: 10px;
+}
+
+.pilot-att-family-panel[hidden] {
+    display: none !important;
+}
+
+.pilot-att-family-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 6px;
+}
+
+.pilot-att-family-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.pilot-att-family-pick {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 6px;
+}
+
+.pilot-att-family-pick-item {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-size: 0.92rem;
+}
+
+.pilot-btn--tiny {
+    padding: 4px 8px;
+    font-size: 0.8rem;
 }

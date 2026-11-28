@@ -1,7 +1,7 @@
 <?php
 /**
  * Планшет самоотметки — группа Касаткина.
- * /checkin/ — без логина: отметка, результаты, ранги.
+ * /checkin/ — без логина: отметка, результаты, ранги, рейтинг зала, общий рейтинг.
  */
 require_once dirname(__DIR__) . '/api/board_lib.php';
 require_once dirname(__DIR__) . '/legion-version.php';

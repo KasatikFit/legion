@@ -1,5 +1,6 @@
 const LegionAdmin = {
     slugTouched: false,
+    activeTab: 'coaches',
 
     async init() {
         if (!window.__legionAdminConfigured) {
@@ -41,11 +42,38 @@ const LegionAdmin = {
         if (diagRefresh) {
             diagRefresh.addEventListener('click', () => this.loadDiagnostics());
         }
+        document.querySelectorAll('[data-admin-tab]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const tab = btn.getAttribute('data-admin-tab') || 'coaches';
+                this.setTab(tab);
+            });
+        });
 
         const session = await this.fetchSession();
         if (session.authenticated) {
             this.showApp();
             await Promise.all([this.loadCoaches(), this.loadDiagnostics()]);
+        }
+    },
+
+    setTab(tab) {
+        this.activeTab = tab === 'moyklass' ? 'moyklass' : 'coaches';
+        document.querySelectorAll('[data-admin-tab]').forEach((btn) => {
+            btn.classList.toggle('is-active', btn.getAttribute('data-admin-tab') === this.activeTab);
+        });
+        document.querySelectorAll('[data-admin-panel]').forEach((panel) => {
+            const id = panel.getAttribute('data-admin-panel');
+            panel.hidden = id !== this.activeTab;
+        });
+        if (this.activeTab === 'moyklass') {
+            const mk = window.LegionAdminMoyklass;
+            if (mk && typeof mk.ensureMeta === 'function') {
+                mk.ensureMeta().catch((err) => {
+                    if (typeof mk.setStatus === 'function') {
+                        mk.setStatus((err && err.message) || 'Не удалось загрузить тренеров', 'error');
+                    }
+                });
+            }
         }
     },
 
@@ -157,9 +185,34 @@ const LegionAdmin = {
             const data = await resp.json();
             if (!resp.ok) throw new Error(data.error || 'Ошибка загрузки');
             this.renderCoaches(data.coaches || []);
+            this.renderPasswords(data.coaches || []);
         } catch (err) {
             tbody.innerHTML = `<tr><td colspan="6" class="admin-error">${this.esc(err.message)}</td></tr>`;
         }
+    },
+
+    renderPasswords(coaches) {
+        const tbody = document.getElementById('admin-passwords-tbody');
+        if (!tbody) return;
+        const rows = (coaches || [])
+            .filter((c) => c.slug !== 'pilot-demo')
+            .slice()
+            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ru'));
+        if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="2">Нет тренеров</td></tr>';
+            return;
+        }
+        tbody.innerHTML = rows.map((c) => {
+            const pwd = c.trainingPassword
+                ? `<code class="admin-password">${this.esc(c.trainingPassword)}</code>`
+                : (c.hasTrainingPassword
+                    ? '<span class="admin-tag admin-tag--muted">задан в БД</span>'
+                    : '<span class="admin-tag admin-tag--warn">не задан</span>');
+            return `<tr>
+                <td><strong>${this.esc(c.name)}</strong></td>
+                <td>${pwd}</td>
+            </tr>`;
+        }).join('');
     },
 
     renderCoaches(coaches) {
@@ -172,9 +225,11 @@ const LegionAdmin = {
             const vis = c.isVisible
                 ? '<span class="admin-tag admin-tag--ok">Да</span>'
                 : '<span class="admin-tag admin-tag--muted">Скрыт</span>';
-            const pwd = c.hasTrainingPassword
-                ? '<span class="admin-tag admin-tag--ok">Есть</span>'
-                : '<span class="admin-tag admin-tag--warn">Нет</span>';
+            const pwd = c.trainingPassword
+                ? `<code class="admin-password">${this.esc(c.trainingPassword)}</code>`
+                : (c.hasTrainingPassword
+                    ? '<span class="admin-tag admin-tag--ok">В БД</span>'
+                    : '<span class="admin-tag admin-tag--warn">Нет</span>');
             return `<tr data-slug="${this.escAttr(c.slug)}">
                 <td><strong>${this.esc(c.name)}</strong></td>
                 <td><code>${this.esc(c.slug)}</code></td>

@@ -151,6 +151,94 @@ body.ltv-mode-tv .ltv-root {
     box-shadow: var(--ltv-card-shadow);
 }
 
+.ltv-card--wide {
+    max-width: min(720px, 96vw);
+}
+
+.ltv-coach-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin: 8px 0 20px;
+}
+
+.ltv-coach-card {
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 12px;
+    border: 2px solid var(--ltv-line);
+    border-radius: 16px;
+    background: var(--ltv-bg-2);
+    color: var(--ltv-text);
+    cursor: pointer;
+    text-align: center;
+    transition: border-color .15s, background .15s, transform .12s;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    min-height: 220px;
+}
+
+.ltv-coach-card:hover,
+.ltv-coach-card:focus-visible {
+    border-color: var(--ltv-amber);
+    outline: none;
+}
+
+.ltv-coach-card.is-selected {
+    border-color: var(--ltv-amber);
+    background: color-mix(in srgb, var(--ltv-amber) 12%, var(--ltv-bg-2));
+}
+
+.ltv-coach-card:active {
+    transform: scale(0.98);
+}
+
+.ltv-coach-card-photo {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #12100e;
+}
+
+.ltv-coach-card-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.ltv-coach-card-name {
+    font-family: var(--ltv-font);
+    font-size: clamp(16px, 2.2vw, 20px);
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    line-height: 1.25;
+}
+
+.ltv-coach-pass {
+    margin-top: 4px;
+}
+
+.ltv-coach-pass-label {
+    margin: 0 0 10px;
+    color: var(--ltv-muted);
+}
+
+.ltv-coach-pass-label strong {
+    color: var(--ltv-text);
+}
+
+@media (max-width: 560px) {
+    .ltv-coach-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
 .ltv-card h1,
 .ltv-display-header h1,
 .ltv-coach-header h1 {
@@ -386,6 +474,40 @@ body.ltv-mode-tv .ltv-root {
 .ltv-slot-pick-card--compact .ltv-btn {
     font-size: 15px;
     padding: 10px 14px;
+}
+
+.ltv-confirm-card {
+    width: min(420px, 100%);
+    padding: 28px 22px 20px;
+}
+
+.ltv-confirm-card p {
+    margin: 8px 0 18px;
+    font-size: 1.15rem;
+    line-height: 1.4;
+    color: var(--ltv-text);
+}
+
+.ltv-confirm-card p strong {
+    color: var(--ltv-amber);
+}
+
+.ltv-confirm-actions {
+    display: grid;
+    gap: 10px;
+}
+
+.ltv-confirm-actions .ltv-btn--lg {
+    min-height: 56px;
+    font-size: 1.15rem;
+    padding: 16px 18px;
+}
+
+.ltv-btn--primary {
+    background: var(--ltv-amber);
+    border-color: var(--ltv-amber);
+    color: #1a1208;
+    font-weight: 700;
 }
 
 .ltv-slot-pick-grid {
@@ -2376,9 +2498,20 @@ body.ltv-mode-tv .ltv-athlete-tile.is-top10 {
     text-decoration-thickness: 2px;
 }
 
-/* —— Epic rank-up: III лига / Бронза —— */
-.ltv-celeb--rank3 {
+/* —— Epic rank-up: бронза / серебро / золото —— */
+.ltv-celeb--rank3,
+.ltv-celeb--rank.ltv-celeb--bronze {
     background: radial-gradient(ellipse 70% 55% at 50% 42%, rgba(180, 110, 40, 0.45), transparent 62%),
+        rgba(8, 6, 4, 0.88);
+}
+
+.ltv-celeb--rank.ltv-celeb--silver {
+    background: radial-gradient(ellipse 70% 55% at 50% 42%, rgba(140, 160, 190, 0.42), transparent 62%),
+        rgba(6, 8, 12, 0.9);
+}
+
+.ltv-celeb--rank.ltv-celeb--gold {
+    background: radial-gradient(ellipse 70% 55% at 50% 42%, rgba(200, 150, 40, 0.48), transparent 62%),
         rgba(8, 6, 4, 0.88);
 }
 
@@ -2430,7 +2563,8 @@ body.ltv-mode-tv .ltv-athlete-tile.is-top10 {
     opacity: 0;
 }
 
-.ltv-celeb-card--rank3 {
+.ltv-celeb-card--rank3,
+.ltv-celeb-card--rank.ltv-celeb-card--bronze {
     min-width: min(720px, 94vw);
     max-width: min(860px, 96vw);
     padding: 36px 44px 32px;
@@ -2444,6 +2578,104 @@ body.ltv-mode-tv .ltv-athlete-tile.is-top10 {
         0 24px 60px rgba(0, 0, 0, 0.55);
     animation: ltvRankPop .7s cubic-bezier(.16, 1.15, .3, 1);
     overflow: hidden;
+}
+
+.ltv-celeb-card--rank.ltv-celeb-card--silver {
+    min-width: min(720px, 94vw);
+    max-width: min(860px, 96vw);
+    padding: 36px 44px 32px;
+    border: 2px solid rgba(200, 210, 225, 0.8);
+    background:
+        linear-gradient(165deg, rgba(180, 195, 220, 0.2), transparent 40%),
+        linear-gradient(180deg, #2a3038, #12151a 70%);
+    box-shadow:
+        0 0 0 1px rgba(0, 0, 0, 0.5),
+        0 0 80px rgba(160, 180, 210, 0.35),
+        0 24px 60px rgba(0, 0, 0, 0.55);
+    animation: ltvRankPop .7s cubic-bezier(.16, 1.15, .3, 1);
+    overflow: hidden;
+}
+
+.ltv-celeb-card--rank.ltv-celeb-card--gold {
+    min-width: min(720px, 94vw);
+    max-width: min(860px, 96vw);
+    padding: 36px 44px 32px;
+    border: 2px solid rgba(240, 213, 106, 0.9);
+    background:
+        linear-gradient(165deg, rgba(240, 200, 80, 0.22), transparent 40%),
+        linear-gradient(180deg, #3a2e14, #16100c 70%);
+    box-shadow:
+        0 0 0 1px rgba(0, 0, 0, 0.5),
+        0 0 90px rgba(232, 196, 120, 0.5),
+        0 24px 60px rgba(0, 0, 0, 0.55);
+    animation: ltvRankPop .7s cubic-bezier(.16, 1.15, .3, 1);
+    overflow: hidden;
+}
+
+.ltv-celeb--silver .ltv-celeb-league {
+    color: #1a2030;
+    background: linear-gradient(90deg, #8a96a8, #d0d8e4 45%, #a8b4c4);
+}
+
+.ltv-celeb--gold .ltv-celeb-league {
+    color: #3a2412;
+    background: linear-gradient(90deg, #c9963a, #f0d56a 45%, #e8c478);
+}
+
+.ltv-celeb--silver .ltv-celeb-pair-x,
+.ltv-celeb--silver .ltv-celeb-rankname {
+    color: #e8eef6;
+    text-shadow:
+        0 0 24px rgba(180, 200, 230, 0.45),
+        0 2px 0 rgba(30, 40, 55, 0.55);
+}
+
+.ltv-celeb--silver .ltv-celeb-disc {
+    border-color: #c8d0dc;
+    box-shadow: 0 0 28px rgba(160, 180, 210, 0.35);
+}
+
+.ltv-celeb--silver .ltv-celeb-pseg.is-on {
+    background: linear-gradient(180deg, #e8eef6, #9aa8bc 55%, #6a788c);
+    box-shadow: 0 0 6px rgba(180, 200, 230, 0.4);
+}
+
+.ltv-celeb--silver .ltv-celeb-pbar-track {
+    border-color: rgba(180, 200, 230, 0.35);
+}
+
+.ltv-celeb-disc--rank.is-fallback .ltv-celeb-rank-fallback {
+    display: flex;
+}
+
+.ltv-celeb-disc--rank:not(.is-fallback) .ltv-celeb-rank-fallback {
+    display: none;
+}
+
+.ltv-celeb-rank-fallback {
+    display: none;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--ltv-font);
+    font-size: 64px;
+    font-weight: 700;
+    color: #f0d56a;
+    background: radial-gradient(circle at 40% 35%, rgba(232, 196, 120, 0.35), transparent 60%),
+        #1a140e;
+}
+
+.ltv-celeb--silver .ltv-celeb-rank-fallback {
+    color: #e8eef6;
+    background: radial-gradient(circle at 40% 35%, rgba(180, 200, 230, 0.35), transparent 60%),
+        #161a22;
+}
+
+.ltv-celeb--gold .ltv-celeb-rank-fallback {
+    color: #fff6d8;
+    background: radial-gradient(circle at 40% 35%, rgba(240, 200, 80, 0.4), transparent 60%),
+        #1a140e;
 }
 
 /* Фото × эмблема ранга — одинаковый размер */
@@ -2702,9 +2934,83 @@ body.ltv-mode-tv .ltv-athlete-tile.is-top10 {
     margin-bottom: 14px;
 }
 
+.ltv-tabs--tablet .ltv-btn {
+    font-size: 1.05rem;
+    padding: 16px 18px;
+    min-height: 52px;
+    line-height: 1.25;
+}
+
 .ltv-tabs .ltv-btn.is-active {
     border-color: var(--ltv-amber);
     color: var(--ltv-amber);
+}
+
+.ltv-rating {
+    display: grid;
+    gap: 10px;
+}
+
+.ltv-rating-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.ltv-rating-row {
+    display: grid;
+    grid-template-columns: 48px 52px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px 10px 12px;
+    border: 1px solid var(--ltv-line);
+    background: var(--ltv-panel);
+    border-radius: 14px;
+}
+
+.ltv-rating-row.is-group {
+    border-color: rgba(200, 16, 46, 0.45);
+}
+
+.ltv-rating-place {
+    font-size: 1.25rem;
+    font-weight: 700;
+    text-align: center;
+    color: var(--ltv-amber);
+}
+
+.ltv-rating-row img {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.ltv-rating-meta {
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+}
+
+.ltv-rating-meta small {
+    opacity: 0.75;
+}
+
+.ltv-rating-meta small:empty {
+    display: none;
+}
+
+.ltv-rating-points {
+    font-family: var(--ltv-font);
+    font-size: 1.6rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #e11d2e;
+    line-height: 1;
+    text-align: right;
+    min-width: 2.2em;
 }
 
 .ltv-roster {
@@ -2714,6 +3020,7 @@ body.ltv-mode-tv .ltv-athlete-tile.is-top10 {
 }
 
 .ltv-roster-item {
+    position: relative;
     border: 1px solid var(--ltv-line);
     background: var(--ltv-panel);
     border-radius: 14px;
@@ -2729,6 +3036,33 @@ body.ltv-mode-tv .ltv-athlete-tile.is-top10 {
     box-shadow: inset 0 0 0 1px var(--ltv-accent-a35);
     background: var(--ltv-accent-a14);
     color: var(--ltv-text);
+}
+
+.ltv-roster-place {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #f5f5f5;
+    font-family: var(--ltv-font);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 26px;
+    text-align: center;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+}
+
+.ltv-roster-item.is-on .ltv-roster-place {
+    background: var(--ltv-amber);
+    border-color: rgba(255, 255, 255, 0.35);
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(200, 16, 46, 0.45);
 }
 
 .ltv-roster-item img {
@@ -2759,6 +3093,22 @@ body.ltv-mode-tv .ltv-athlete-tile.is-top10 {
 
 .ltv-roster-item.is-on small {
     color: var(--ltv-muted);
+}
+
+.ltv-roster-item .ltv-sub {
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    color: inherit;
+}
+
+.ltv-roster-item.is-on .ltv-sub {
+    color: inherit;
+}
+
+.ltv-roster-item .ltv-sub--debt,
+.ltv-roster-item.has-debt .ltv-sub--debt {
+    color: inherit;
+    font-weight: 700;
 }
 
 .ltv-present-list { display: grid; gap: 12px; }

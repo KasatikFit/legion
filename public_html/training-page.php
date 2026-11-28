@@ -70,7 +70,9 @@ $pageTitle = 'Тренировка — ' . $currentCoach['name'];
     <script src="/js/legion-core.js?v=<?php echo (int)$legionVer; ?>" defer></script>
     <script src="/js/legion-ui.js?v=<?php echo (int)$legionVer; ?>" defer></script>
     <script src="/js/legion-pilot-photos.js?v=<?php echo (int)$legionVer; ?>" defer></script>
+    <script src="/js/legion-athlete-print.js?v=<?php echo (int)$legionVer; ?>" defer></script>
     <script src="/js/legion-pilot-achievements.js?v=<?php echo (int)$legionVer; ?>" defer></script>
     <script src="/js/legion-pilot-training.js?v=<?php echo (int)$legionVer; ?>" defer></script>
+    <?php require __DIR__ . '/athlete-print-sheet.php'; ?>
 </body>
 </html>

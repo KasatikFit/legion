@@ -28,6 +28,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private val isTvApp: Boolean
         get() = BuildConfig.APP_KIND == "tv"
+    private val isCoachApp: Boolean
+        get() = BuildConfig.APP_KIND == "coach"
     private val useModernEngine: Boolean
         get() = BuildConfig.USE_MODERN_ENGINE
 
@@ -35,11 +37,14 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (!isCoachApp) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        // Телефон тренера: системные панели видны, клавиатура не перекрывает поля
+        WindowCompat.setDecorFitsSystemWindows(window, isCoachApp)
+        window.statusBarColor = if (isCoachApp) Color.parseColor("#F4F5F7") else Color.TRANSPARENT
+        window.navigationBarColor = if (isCoachApp) Color.parseColor("#FFFFFF") else Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !isCoachApp) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -124,7 +129,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(webView)
-        hideSystemBars()
+        if (!isCoachApp) {
+            hideSystemBars()
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -182,6 +189,10 @@ class MainActivity : AppCompatActivity() {
                     .replace("; Mobile", "")
                     .replace(" Mobile", "") +
                     " LegionSilyTV/${BuildConfig.VERSION_NAME}"
+        } else if (isCoachApp) {
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            settings.userAgentString =
+                settings.userAgentString + " LegionSilyCoach/${BuildConfig.VERSION_NAME}"
         } else {
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.userAgentString =
@@ -200,31 +211,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLoadError(view: WebView, detail: String) {
-        if (!isTvApp) return
+        if (!isTvApp && !isCoachApp) return
         val safe = detail
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
+        val title = if (isCoachApp) "Легион · Тренер" else "Легион силы TV"
+        val hint = if (isCoachApp) {
+            "Не удалось открыть приложение тренера. Проверьте интернет и что на сайте есть /coach-app/."
+        } else {
+            "Приставка не открыла табло. Проверьте Wi‑Fi и что сайт открывается в браузере приставки."
+        }
+        val bg = if (isCoachApp) "#f4f5f7" else "#101010"
+        val fg = if (isCoachApp) "#1a1a22" else "#f3ebe0"
+        val accent = if (isCoachApp) "#c8102e" else "#e8c478"
+        val boxBg = if (isCoachApp) "#ffffff" else "#1a1816"
+        val border = if (isCoachApp) "#ddd" else "#c48a4a"
         val html = """
             <!DOCTYPE html><html><head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
-              html,body{margin:0;background:#101010;color:#f3ebe0;font-family:sans-serif;height:100%}
-              .box{max-width:720px;margin:12vh auto;padding:28px;border:1px solid #c48a4a;border-radius:12px;background:#1a1816}
-              h1{font-size:28px;margin:0 0 12px;color:#e8c478}
+              html,body{margin:0;background:$bg;color:$fg;font-family:sans-serif;height:100%}
+              .box{max-width:720px;margin:12vh auto;padding:28px;border:1px solid $border;border-radius:12px;background:$boxBg}
+              h1{font-size:28px;margin:0 0 12px;color:$accent}
               p{font-size:18px;line-height:1.45}
-              code{color:#e8c478;word-break:break-all}
+              code{color:$accent;word-break:break-all;font-size:13px}
               .meta{opacity:.7;font-size:14px;margin-top:10px}
-              button{margin-top:18px;padding:14px 20px;font-size:18px;border-radius:10px;border:1px solid #c48a4a;background:#2a221a;color:#f3ebe0}
+              button{margin-top:18px;padding:14px 20px;font-size:18px;border-radius:10px;border:0;background:$accent;color:#fff}
             </style></head><body>
             <div class="box">
               <h1>Нет связи с сайтом</h1>
-              <p>Приставка не открыла табло. Проверьте Wi‑Fi и что сайт открывается в браузере приставки.</p>
+              <p>$hint</p>
               <p><code>$safe</code></p>
               <p><code>${startUrl()}</code></p>
-              <p class="meta">Легион силы TV ${BuildConfig.VERSION_NAME} · ${if (useModernEngine) "modern" else "compat"}</p>
+              <p class="meta">$title ${BuildConfig.VERSION_NAME}</p>
               <button onclick="location.href='${startUrl()}'">Повторить</button>
             </div></body></html>
         """.trimIndent()
@@ -234,8 +256,13 @@ class MainActivity : AppCompatActivity() {
     private fun startUrl(): String {
         val base = BuildConfig.START_URL
         val sep = if (base.contains('?')) '&' else '?'
-        // auto: сайт сам выберет modern/compat по возможностям WebView приставки
-        val engine = if (useModernEngine) "auto" else "compat"
+        // Планшет: всегда modern (выбор тренера + пароль).
+        // TV WebView-fallback: auto (modern/compat по синтаксису).
+        val engine = when {
+            BuildConfig.APP_KIND == "tablet" || isCoachApp -> "modern"
+            useModernEngine -> "auto"
+            else -> "compat"
+        }
         return "$base${sep}appVer=${BuildConfig.VERSION_CODE}&engine=$engine"
     }
 
@@ -268,7 +295,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        hideSystemBars()
+        if (!isCoachApp) {
+            hideSystemBars()
+        }
         webView.onResume()
     }
 

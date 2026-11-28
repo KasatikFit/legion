@@ -1,5 +1,5 @@
 /**
- * Фото спортсменов пилотной группы: загруженные и дефолтные аватары.
+ * Фото спортсменов: загруженные и дефолтные аватары (10 иконок).
  */
 const LegionPilotPhotos = {
     avatarCount: 10,
@@ -37,15 +37,43 @@ const LegionPilotPhotos = {
         return this.emojiByIndex[idx - 1] || '🏅';
     },
 
+    avatarUrlForIndex(index) {
+        let idx = parseInt(index, 10);
+        if (Number.isNaN(idx) || idx < 1) idx = 1;
+        if (idx > this.avatarCount) idx = this.avatarCount;
+        const n = idx < 10 ? '0' + idx : String(idx);
+        return '/images/pilot-avatars/avatar-' + n + '.png';
+    },
+
+    isPlaceholderPhoto(photo) {
+        const raw = String(photo || '').trim();
+        if (!raw) return true;
+        if (/^data:image\/svg/i.test(raw)) return true;
+        if (/default_avatar\.php/i.test(raw)) return true;
+        if (/\/images\/pilot-avatars\/avatar-\d+/i.test(raw)) return true;
+        if (raw.indexOf('👤') !== -1) return true;
+        return false;
+    },
+
+    isRealPhotoUrl(photo) {
+        const raw = String(photo || '').trim();
+        if (!raw || this.isPlaceholderPhoto(raw)) return false;
+        if (/^https?:\/\//i.test(raw) || raw.startsWith('/')) return true;
+        if (/^data:image\/(jpeg|jpg|png|webp)/i.test(raw)) return true;
+        return false;
+    },
+
     photoSrc(athlete) {
         if (!athlete || typeof athlete !== 'object') {
-            return `/api/pilot/default_avatar.php?i=1`;
+            return this.avatarUrlForIndex(1);
         }
-        if (athlete.hasPhoto && athlete.photo && !/^data:image\//i.test(athlete.photo)) {
-            return athlete.photo;
+        if (athlete.hasPhoto === false) {
+            return this.avatarUrlForIndex(this.avatarIndexFor(athlete));
         }
-        const idx = this.avatarIndexFor(athlete);
-        return `/api/pilot/default_avatar.php?i=${idx}`;
+        if (this.isRealPhotoUrl(athlete.photo)) {
+            return String(athlete.photo).trim();
+        }
+        return this.avatarUrlForIndex(this.avatarIndexFor(athlete));
     },
 
     resolveUrl(athleteOrName, storedPhoto) {
@@ -53,12 +81,11 @@ const LegionPilotPhotos = {
             return this.photoSrc(athleteOrName);
         }
         const raw = String(storedPhoto || '').trim();
-        if (raw && !/^data:image\//i.test(raw)) {
-            if (/^https?:\/\//i.test(raw)) return raw;
-            return raw.startsWith('/') ? raw : `/${raw}`;
+        if (this.isRealPhotoUrl(raw)) {
+            if (/^https?:\/\//i.test(raw) || raw.startsWith('/') || raw.startsWith('data:')) return raw;
+            return '/' + raw.replace(/^\/+/, '');
         }
-        const idx = this.avatarIndexFor(athleteOrName);
-        return `/api/pilot/default_avatar.php?i=${idx}`;
+        return this.avatarUrlForIndex(this.avatarIndexFor(athleteOrName));
     },
 
     isInlinePhoto(url) {
@@ -76,16 +103,17 @@ const LegionPilotPhotos = {
         const esc = typeof escAttr === 'function' ? escAttr : (v) => String(v || '');
         const cls = className || 'pilot-photo-img';
         const src = this.withCacheBust(this.photoSrc(athlete), bust);
-        const emoji = this.emojiFor(athlete);
         const sizeClass = cls.indexOf('row') !== -1 ? 'pilot-avatar-slot--row' : 'pilot-avatar-slot--card';
         return `<span class="pilot-avatar-slot ${sizeClass}">` +
-            `<img src="${esc(src)}" alt="" class="${cls}" loading="lazy" decoding="async">` +
-            `<span class="pilot-avatar-emoji" aria-hidden="true">${emoji}</span>` +
+            `<img src="${esc(src)}" alt="" class="${cls}" loading="lazy" decoding="async" onerror="if(window.LegionPilotPhotos)LegionPilotPhotos.onImgError(this)">` +
             `</span>`;
     },
 
     onImgError(img) {
         if (!img || !img.classList) return;
         img.classList.add('is-broken');
+        if (img.dataset.avatarFallback) return;
+        img.dataset.avatarFallback = '1';
+        img.src = this.avatarUrlForIndex(1);
     }
 };

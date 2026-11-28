@@ -44,10 +44,27 @@ try {
     }
 
     $key = legion_board_athlete_key($athlete);
+    $before = legion_board_load($coach);
+    $wasPresent = isset($before['present'][$key]);
     legion_board_checkin($coach, $key, $athlete['name'], $action, $slot);
+
+    $subBump = null;
+    // +1 к абонементу при первой отметке «in» за день (2/8 → 3/8)
+    if ($action !== 'out' && !$wasPresent) {
+        try {
+            $subBump = legion_board_subscriptions_bump_on_checkin(
+                $coach,
+                isset($athlete['id']) ? (int) $athlete['id'] : 0,
+                $athlete['name']
+            );
+        } catch (Exception $e) {
+            $subBump = array('ok' => false, 'reason' => $e->getMessage());
+        }
+    }
 
     echo json_encode(array(
         'success' => true,
+        'subscription' => $subBump,
         'state' => legion_board_build_public_state($coach),
     ), JSON_UNESCAPED_UNICODE);
 } catch (InvalidArgumentException $e) {

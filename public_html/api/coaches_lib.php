@@ -167,7 +167,7 @@ function legion_coaches_slug_exists(PDO $pdo, $slug) {
 function legion_coaches_seed_from_legacy(PDO $pdo) {
     $stmt = $pdo->query('SELECT COUNT(*) FROM legion_coaches');
     if ($stmt && (int) $stmt->fetchColumn() > 0) {
-        return 0;
+        return legion_coaches_sync_legacy_missing($pdo);
     }
     $legacy = legion_coaches_legacy_config();
     $now = legion_pilot_db_now_sql();
@@ -191,7 +191,121 @@ function legion_coaches_seed_from_legacy(PDO $pdo) {
             $now,
         ));
     }
+    legion_coaches_sync_auth_from_map($pdo);
+    foreach (array_keys($legacy) as $slug) {
+        try {
+            legion_coach_provision_files($slug);
+        } catch (Exception $e) {
+            /* ignore — повторно создадутся из админки/диагностики */
+        }
+    }
     return count($legacy);
+}
+
+/** Добавляет в БД тренеров из legacy, которых ещё нет. */
+function legion_coaches_sync_legacy_missing(PDO $pdo) {
+    $legacy = legion_coaches_legacy_config();
+    $added = 0;
+    $maxOrder = (int) $pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM legion_coaches')->fetchColumn();
+    $now = legion_pilot_db_now_sql();
+    $insert = $pdo->prepare('
+        INSERT INTO legion_coaches
+            (slug, name, tagline, storage, csv_url, ranks_csv_url, is_visible, sort_order, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+    ');
+    foreach ($legacy as $slug => $coach) {
+        if (legion_coaches_slug_exists($pdo, $slug)) {
+            continue;
+        }
+        $maxOrder += 10;
+        $insert->execute(array(
+            $slug,
+            $coach['name'],
+            isset($coach['tagline']) ? $coach['tagline'] : 'Группа тренера',
+            isset($coach['storage']) ? $coach['storage'] : 'mysql',
+            isset($coach['csvUrl']) ? $coach['csvUrl'] : '',
+            isset($coach['ranksCsvUrl']) ? $coach['ranksCsvUrl'] : '',
+            $maxOrder,
+            $now,
+            $now,
+        ));
+        $added++;
+        try {
+            legion_coach_provision_files($slug);
+        } catch (Exception $e) {
+            /* ignore */
+        }
+    }
+    if ($added > 0) {
+        legion_coaches_sync_auth_from_map($pdo);
+        legion_coaches_invalidate_cache();
+    }
+    legion_coaches_sync_sort_order_from_legacy($pdo);
+    return $added;
+}
+
+/** Порядок ключей в legacy = sort_order в меню (10, 20, 30…). */
+function legion_coaches_sync_sort_order_from_legacy(PDO $pdo) {
+    $legacy = legion_coaches_legacy_config();
+    $now = legion_pilot_db_now_sql();
+    $stmt = $pdo->prepare('UPDATE legion_coaches SET sort_order = ?, tagline = ?, updated_at = ? WHERE slug = ?');
+    $order = 0;
+    foreach ($legacy as $slug => $coach) {
+        $order += 10;
+        $tagline = isset($coach['tagline']) ? (string) $coach['tagline'] : 'Группа тренера';
+        $stmt->execute(array($order, $tagline, $now, $slug));
+    }
+}
+
+/**
+ * Записывает в MySQL пароли из coach_auth.php только если хэша ещё нет
+ * (не затирает пароли, заданные через админку).
+ */
+function legion_coaches_sync_auth_from_map(PDO $pdo) {
+    $map = legion_coaches_auth_map_local();
+    foreach ($map as $slug => $entry) {
+        if (!is_array($entry) || empty($entry['password'])) {
+            continue;
+        }
+        if (legion_coach_auth_hash_from_db($slug) !== '') {
+            continue;
+        }
+        legion_coach_auth_set_password_db($slug, (string) $entry['password']);
+    }
+}
+
+function legion_coaches_auth_map_local() {
+    static $map = null;
+    if (is_array($map)) {
+        return $map;
+    }
+    $map = array();
+    $path = __DIR__ . '/coach_auth.php';
+    if (is_file($path)) {
+        $loaded = require $path;
+        if (is_array($loaded)) {
+            $map = $loaded;
+        }
+    }
+    if (empty($map)) {
+        $example = __DIR__ . '/coach_auth.example.php';
+        if (is_file($example)) {
+            $loaded = require $example;
+            if (is_array($loaded)) {
+                $map = $loaded;
+            }
+        }
+    }
+    return $map;
+}
+
+function legion_coach_auth_plaintext($slug) {
+    $map = legion_coaches_auth_map_local();
+    if (!isset($map[$slug]) || !is_array($map[$slug])) {
+        return '';
+    }
+    $entry = $map[$slug];
+    return !empty($entry['password']) ? (string) $entry['password'] : '';
 }
 
 function legion_coaches_load_registry_from_db($forceReload = false) {
@@ -211,6 +325,9 @@ function legion_coaches_load_registry_from_db($forceReload = false) {
     try {
         legion_coaches_ensure_schema($pdo);
         legion_coaches_seed_from_legacy($pdo);
+        legion_coaches_sync_legacy_missing($pdo);
+        legion_coaches_sync_sort_order_from_legacy($pdo);
+        legion_coaches_sync_auth_from_map($pdo);
         $stmt = $pdo->query('
             SELECT slug, name, tagline, storage, csv_url, ranks_csv_url, is_visible, sort_order
             FROM legion_coaches
@@ -265,12 +382,8 @@ function legion_coaches_has_training_password($slug) {
     if (legion_coach_auth_hash_from_db($slug) !== '') {
         return true;
     }
-    $path = __DIR__ . '/coach_auth.php';
-    if (!is_file($path)) {
-        return false;
-    }
-    $map = require $path;
-    if (!is_array($map) || !isset($map[$slug]) || !is_array($map[$slug])) {
+    $map = legion_coaches_auth_map_local();
+    if (!isset($map[$slug]) || !is_array($map[$slug])) {
         return false;
     }
     $entry = $map[$slug];
@@ -295,6 +408,7 @@ function legion_coaches_admin_list() {
                 'isVisible' => true,
                 'sortOrder' => $order,
                 'hasTrainingPassword' => null,
+                'trainingPassword' => legion_coach_auth_plaintext($slug),
                 'ratingUrl' => '/' . $slug . '/',
                 'trainingUrl' => '/' . $slug . '/training.php',
             );
@@ -303,6 +417,9 @@ function legion_coaches_admin_list() {
     }
     legion_coaches_ensure_schema($pdo);
     legion_coaches_seed_from_legacy($pdo);
+    legion_coaches_sync_legacy_missing($pdo);
+    legion_coaches_sync_sort_order_from_legacy($pdo);
+    legion_coaches_sync_auth_from_map($pdo);
     $stmt = $pdo->query('
         SELECT slug, name, tagline, storage, csv_url, ranks_csv_url, is_visible, sort_order
         FROM legion_coaches
@@ -321,6 +438,7 @@ function legion_coaches_admin_list() {
             'isVisible' => ((int) $row['is_visible']) > 0,
             'sortOrder' => (int) $row['sort_order'],
             'hasTrainingPassword' => legion_coaches_has_training_password($slug),
+            'trainingPassword' => legion_coach_auth_plaintext($slug),
             'ratingUrl' => '/' . $slug . '/',
             'trainingUrl' => '/' . $slug . '/training.php',
         );

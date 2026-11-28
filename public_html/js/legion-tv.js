@@ -1,15 +1,33 @@
 /**
- * Пробный ТВ-борд /tv — группа Касаткина.
- * Режимы: вход → Тренер | TV
+ * ТВ-борд /tv — группы Касаткин / Зубченко.
+ * Режимы: выбор тренера → (планшет: пароль) → Тренер | TV
  */
 (function () {
     const cfg = window.__ltv || {};
-    const COACH = cfg.coachSlug || 'kasatkin';
-    const COACH_NAME = cfg.coachName || 'Касаткин';
+    const DEFAULT_COACH = cfg.coachSlug || 'kasatkin';
+    const DEFAULT_COACH_NAME = cfg.coachName || 'Касаткин Алексей';
+    const BOARD_COACHES = Array.isArray(cfg.boardCoaches) && cfg.boardCoaches.length
+        ? cfg.boardCoaches
+        : [
+            {
+                slug: 'kasatkin',
+                name: 'Касаткин Алексей',
+                photo: '/images/coach-icons/coach-icon-kasatkin.png',
+                authConfigured: true,
+            },
+            {
+                slug: 'zubchenko-aleksandr',
+                name: 'Зубченко Александр',
+                photo: '/images/coach-icons/coach-icon-zubchenko-aleksandr.png',
+                authConfigured: true,
+            },
+        ];
     const POLL_MS = 2000;
     const CELEB_MS = 3500;
     const CELEB_RANK_MS = 7200;
     const BRONZE_RANK_IMG_BASE = '/images/ranks/bronze/';
+    const SILVER_RANK_IMG_BASE = '/images/ranks/silver/';
+    const GOLD_RANK_IMG_BASE = '/images/ranks/gold/';
     const FLASH_MS = 2400;
     const PLACE_UP_HOLD_MS = 1500;
     const FOCUS_SLIDE_MS = 12000;
@@ -43,6 +61,9 @@
 
     const state = {
         authenticated: false,
+        /** Выбранный тренер (slug); на ТВ/планшете сначала экран выбора */
+        coachSlug: '',
+        coachName: '',
         mode: null, // 'coach' | 'tv'
         kioskTv: preferMode === 'tv',
         /** Планшет-приложение: сразу coach, без планов и смены режима */
@@ -79,6 +100,77 @@
         audioStop: null,
         rankAudio: null,
     };
+
+    function currentCoach() {
+        return state.coachSlug || DEFAULT_COACH;
+    }
+
+    function currentCoachName() {
+        return state.coachName || DEFAULT_COACH_NAME;
+    }
+
+    function setCoach(slug, name) {
+        const hit = BOARD_COACHES.find((c) => c.slug === slug);
+        state.coachSlug = slug || DEFAULT_COACH;
+        state.coachName = name || (hit && hit.name) || DEFAULT_COACH_NAME;
+        safeLsSet('ltv-coach-slug', state.coachSlug);
+        try {
+            document.body.setAttribute('data-coach', state.coachSlug);
+        } catch (_) { /* ignore */ }
+    }
+
+    function presentCacheKey() {
+        return 'ltv-present-cache:' + currentCoach();
+    }
+
+    function boardTodayIso() {
+        try {
+            return new Intl.DateTimeFormat('en-CA', {
+                timeZone: BOARD_TZ,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+            }).format(new Date());
+        } catch (_) {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+    }
+
+    const TABLET_DAY_AUTH_KEY = 'ltv-tablet-day-auth';
+
+    function readTabletDayAuth() {
+        try {
+            const raw = safeLsGet(TABLET_DAY_AUTH_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (!parsed || !parsed.coach || !parsed.day) return null;
+            return parsed;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function writeTabletDayAuth(slug, name) {
+        try {
+            safeLsSet(TABLET_DAY_AUTH_KEY, JSON.stringify({
+                coach: slug,
+                name: name || '',
+                day: boardTodayIso(),
+                at: Date.now(),
+            }));
+        } catch (_) { /* ignore */ }
+    }
+
+    function clearTabletDayAuth() {
+        try {
+            if (window.localStorage) localStorage.removeItem(TABLET_DAY_AUTH_KEY);
+        } catch (_) { /* ignore */ }
+    }
+
+    function isTabletDayAuthFresh(auth) {
+        return !!(auth && auth.day && auth.day === boardTodayIso() && auth.coach);
+    }
 
     /** Долгий тап по ростеру: один глобальный таймер, сброс при любом движении/отпускании/re-render. */
     const ROSTER_LONG_PRESS_MS = 1200;
@@ -132,19 +224,19 @@
     }
 
     async function checkSession() {
-        return api(`/api/coach/session.php?coach=${encodeURIComponent(COACH)}`);
+        return api(`/api/coach/session.php?coach=${encodeURIComponent(currentCoach())}`);
     }
 
     async function login(password) {
         return api('/api/coach/login.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ coach: COACH, password }),
+            body: JSON.stringify({ coach: currentCoach(), password }),
         });
     }
 
     async function loadBoard() {
-        const data = await api(`/api/board/state.php?coach=${encodeURIComponent(COACH)}`);
+        const data = await api(`/api/board/state.php?coach=${encodeURIComponent(currentCoach())}`);
         state.board = data;
         syncServerTime(data);
         return data;
@@ -766,50 +858,104 @@
         return '';
     }
 
-    function isLeague3RankUp(evt) {
-        if (!evt || evt.type !== 'rank') return false;
+    /**
+     * Эпичное повышение ранга: бронза 0..19, серебро 20..39, золото 40..59.
+     * @returns {3|2|1|null}
+     */
+    function resolveRankUpLeague(evt) {
+        if (!evt || evt.type !== 'rank') return null;
         const payload = evt.payload || {};
         const markIndex = Number(payload.markIndex);
-        // Нормы III лиги — индексы 0..19 (даже если после 20-й уже считают Серебро)
-        if (Number.isFinite(markIndex) && markIndex >= 0 && markIndex < 20) return true;
+        if (Number.isFinite(markIndex)) {
+            if (markIndex >= 0 && markIndex < 20) return 3;
+            if (markIndex >= 20 && markIndex < 40) return 2;
+            if (markIndex >= 40 && markIndex < 60) return 1;
+        }
         const league = Number(payload.league || payload.rankProgress?.league || 0);
-        if (league === 3) return true;
+        if (league === 1 || league === 2 || league === 3) return league;
         const label = String(payload.leagueLabel || '').toLowerCase();
-        return label === 'бронза';
+        if (label.includes('золот')) return 1;
+        if (label.includes('сереб')) return 2;
+        if (label.includes('бронз')) return 3;
+        return null;
     }
 
-    function resolveLeague3RankName(payload) {
-        const names = state.board?.rankLeagues?.league3Names || [];
-        const league = Number(payload.league || payload.rankProgress?.league || 0);
+    function isLeague3RankUp(evt) {
+        return resolveRankUpLeague(evt) === 3;
+    }
+
+    function leagueRankNames(league) {
+        const cfgRanks = state.board?.rankLeagues || {};
+        if (league === 1) return cfgRanks.league1Names || [];
+        if (league === 2) return cfgRanks.league2Names || [];
+        return cfgRanks.league3Names || [];
+    }
+
+    function leagueTitle(league) {
+        if (league === 1) return 'I лига · Золото';
+        if (league === 2) return 'II лига · Серебро';
+        return 'III лига · Бронза';
+    }
+
+    function leagueMetal(league) {
+        if (league === 1) return 'gold';
+        if (league === 2) return 'silver';
+        return 'bronze';
+    }
+
+    function resolveEpicRankName(payload, league) {
+        const names = leagueRankNames(league);
+        const payloadLeague = Number(payload.league || payload.rankProgress?.league || 0);
         const completed = Number(payload.rankProgress?.completed || 0);
-        if (league === 3 && completed > 0 && names[completed - 1]) return names[completed - 1];
+        if (payloadLeague === league && completed > 0 && names[completed - 1]) {
+            return names[completed - 1];
+        }
         const markIndex = Number(payload.markIndex);
-        if (Number.isFinite(markIndex) && markIndex >= 0 && markIndex < 20) {
-            // Закрыли последнюю норму бронзы — показываем финальный ранг III лиги
-            if (league !== 3 && names[19]) return names[19];
-            if (names[markIndex]) return names[markIndex];
+        if (Number.isFinite(markIndex) && markIndex >= 0 && markIndex < 60) {
+            const local = markIndex % 20;
+            if (payloadLeague !== league && local === 19 && names[19]) return names[19];
+            if (names[local]) return names[local];
         }
         return payload.rankName || '';
     }
 
-    /** Индекс эмблемы бронзы 0..19 */
-    function resolveLeague3RankIndex(payload) {
-        const names = state.board?.rankLeagues?.league3Names || [];
-        const rankName = resolveLeague3RankName(payload);
+    function resolveEpicRankIndex(payload, league) {
+        const names = leagueRankNames(league);
+        const rankName = resolveEpicRankName(payload, league);
         const byName = names.indexOf(rankName);
         if (byName >= 0) return byName;
-        const league = Number(payload.league || payload.rankProgress?.league || 0);
+        const payloadLeague = Number(payload.league || payload.rankProgress?.league || 0);
         const completed = Number(payload.rankProgress?.completed || 0);
-        if (league === 3 && completed > 0) return Math.min(19, completed - 1);
+        if (payloadLeague === league && completed > 0) return Math.min(19, completed - 1);
         const markIndex = Number(payload.markIndex);
-        if (Number.isFinite(markIndex) && markIndex >= 0 && markIndex < 20) return markIndex;
+        if (Number.isFinite(markIndex) && markIndex >= 0 && markIndex < 60) {
+            return markIndex % 20;
+        }
         return 0;
     }
 
-    function bronzeRankImageUrl(rankIndex) {
+    function rankImageBase(league) {
+        if (league === 1) return GOLD_RANK_IMG_BASE;
+        if (league === 2) return SILVER_RANK_IMG_BASE;
+        return BRONZE_RANK_IMG_BASE;
+    }
+
+    function epicRankImageUrl(rankIndex, league) {
         const n = Math.min(19, Math.max(0, Number(rankIndex) || 0)) + 1;
         const ver = (window.__ltv && window.__ltv.assetVer) ? `?v=${window.__ltv.assetVer}` : '';
-        return `${BRONZE_RANK_IMG_BASE}${String(n).padStart(2, '0')}.jpg${ver}`;
+        return `${rankImageBase(league)}${String(n).padStart(2, '0')}.jpg${ver}`;
+    }
+
+    function bronzeRankImageUrl(rankIndex) {
+        return epicRankImageUrl(rankIndex, 3);
+    }
+
+    function resolveLeague3RankName(payload) {
+        return resolveEpicRankName(payload, 3);
+    }
+
+    function resolveLeague3RankIndex(payload) {
+        return resolveEpicRankIndex(payload, 3);
     }
 
     function sparkHtml(count) {
@@ -858,24 +1004,30 @@
     function renderCelebOverlay() {
         const c = state.celeb;
         if (!c) return '';
-        if (c.kind === 'rank3') {
+        if (c.kind === 'rank3' || c.kind === 'rank') {
+            const league = Number(c.league) || 3;
+            const metal = c.metal || leagueMetal(league);
             const fullName = [c.name, c.rest].filter(Boolean).join(' ');
-            const rankImg = c.rankImage || bronzeRankImageUrl(c.rankIndex);
+            const rankImg = c.rankImage || epicRankImageUrl(c.rankIndex, league);
+            const hasRankImg = !!rankImg;
             return `
-            <div class="ltv-celeb ltv-celeb--rank3" aria-live="assertive">
+            <div class="ltv-celeb ltv-celeb--rank3 ltv-celeb--rank ltv-celeb--${esc(metal)}" aria-live="assertive">
                 <div class="ltv-celeb-veil"></div>
                 <div class="ltv-celeb-rays" aria-hidden="true"></div>
                 <div class="ltv-celeb-sparks" aria-hidden="true">${sparkHtml(18)}</div>
-                <div class="ltv-celeb-card ltv-celeb-card--rank3">
-                    <div class="ltv-celeb-league">III лига · Бронза</div>
+                <div class="ltv-celeb-card ltv-celeb-card--rank3 ltv-celeb-card--rank ltv-celeb-card--${esc(metal)}">
+                    <div class="ltv-celeb-league">${esc(c.leagueTitle || leagueTitle(league))}</div>
                     <div class="ltv-celeb-kicker">Новый ранг</div>
                     <div class="ltv-celeb-pair">
                         <div class="ltv-celeb-disc ltv-celeb-disc--photo">
                             <img src="${esc(c.photo)}" alt="">
                         </div>
                         <span class="ltv-celeb-pair-x" aria-hidden="true">×</span>
-                        <div class="ltv-celeb-disc ltv-celeb-disc--rank">
-                            <img src="${esc(rankImg)}" alt="${esc(c.rankName || 'Ранг')}">
+                        <div class="ltv-celeb-disc ltv-celeb-disc--rank${hasRankImg ? '' : ' is-fallback'}">
+                            ${hasRankImg
+                                ? `<img src="${esc(rankImg)}" alt="${esc(c.rankName || 'Ранг')}" onerror="this.parentNode.classList.add('is-fallback');this.remove()">`
+                                : ''}
+                            <span class="ltv-celeb-rank-fallback" aria-hidden="true">${esc((c.rankName || 'Ранг').slice(0, 1))}</span>
                         </div>
                     </div>
                     <h2>${esc(fullName)}</h2>
@@ -914,46 +1066,54 @@
     function launchRankOrResultCeleb(evt, placeMeta) {
         const payload = evt.payload || {};
         const nameParts = splitName(evt.name || '');
-        const rank3 = isLeague3RankUp(evt);
+        const rankLeague = resolveRankUpLeague(evt);
+        const epic = rankLeague != null;
         let completed = payload.rankProgress?.completed;
         let total = payload.rankProgress?.total;
-        if (rank3 && Number(payload.markIndex) >= 0 && Number(payload.markIndex) < 20
-            && Number(payload.league || payload.rankProgress?.league) !== 3) {
-            completed = 20;
-            total = 20;
+        const markIndex = Number(payload.markIndex);
+        if (epic && Number.isFinite(markIndex) && markIndex >= 0 && markIndex < 60) {
+            const markLeague = markIndex < 20 ? 3 : (markIndex < 40 ? 2 : 1);
+            const payloadLeague = Number(payload.league || payload.rankProgress?.league || 0);
+            if (markLeague !== payloadLeague && markIndex % 20 === 19) {
+                completed = 20;
+                total = 20;
+            }
         }
-        const place = rank3
+        const place = epic
             ? null
             : (placeMeta && placeMeta.place != null
                 ? placeMeta.place
                 : (payload.place || null));
-        const placePrev = rank3
+        const placePrev = epic
             ? null
             : (placeMeta && placeMeta.placePrev != null
                 ? placeMeta.placePrev
                 : null);
-        const rankIndex = rank3 ? resolveLeague3RankIndex(payload) : -1;
+        const rankIndex = epic ? resolveEpicRankIndex(payload, rankLeague) : -1;
         state.celeb = {
-            kind: rank3 ? 'rank3' : 'basic',
+            kind: epic ? 'rank' : 'basic',
+            league: epic ? rankLeague : 0,
+            metal: epic ? leagueMetal(rankLeague) : '',
+            leagueTitle: epic ? leagueTitle(rankLeague) : '',
             name: nameParts.surname || evt.name || '',
             rest: nameParts.rest || '',
             photo: evt.photo || athletePhoto({ avatarIndex: 1 }),
             line: shortCelebLine(evt),
-            rankName: rank3 ? resolveLeague3RankName(payload) : (payload.rankName || ''),
+            rankName: epic ? resolveEpicRankName(payload, rankLeague) : (payload.rankName || ''),
             rankIndex,
-            rankImage: rank3 ? bronzeRankImageUrl(rankIndex) : '',
-            progressFilled: rank3
+            rankImage: epic ? epicRankImageUrl(rankIndex, rankLeague) : '',
+            progressFilled: epic
                 ? (completed != null ? Number(completed) : (rankIndex >= 0 ? rankIndex + 1 : 0))
                 : null,
-            progressTotal: rank3 ? (total != null ? Number(total) : 20) : null,
+            progressTotal: epic ? (total != null ? Number(total) : 20) : null,
             place,
             placePrev,
             key: evt.athleteKey || '',
         };
         flashAthlete(state.celeb.key);
-        if (rank3) playEpicRankFanfare();
+        if (epic) playEpicRankFanfare();
         else playBeep();
-        scheduleCelebClear(rank3 ? CELEB_RANK_MS : CELEB_MS);
+        scheduleCelebClear(epic ? CELEB_RANK_MS : CELEB_MS);
         if (state.mode === 'tv') render(); // старт celebration — один раз
     }
 
@@ -1157,44 +1317,109 @@
 
     /* ——— Screens ——— */
 
-    function renderLogin() {
+    function renderCoachPicker(opts) {
+        const options = opts || {};
+        const needPassword = !!options.needPassword;
         setBodyMode(null);
-        const configured = cfg.authConfigured !== false;
+        const cards = BOARD_COACHES.map((c) => `
+            <button type="button" class="ltv-coach-card${state.coachSlug === c.slug ? ' is-selected' : ''}"
+                data-slug="${esc(c.slug)}" data-name="${esc(c.name)}">
+                <span class="ltv-coach-card-photo">
+                    <img src="${esc(c.photo || '')}" alt="" loading="lazy"
+                        onerror="this.style.visibility='hidden'">
+                </span>
+                <span class="ltv-coach-card-name">${esc(c.name)}</span>
+            </button>`).join('');
         root().innerHTML = `
-            <div class="ltv-screen">
-                <div class="ltv-card">
-                    <div class="ltv-badge">Пробный ТВ-борд</div>
-                    <h1>${esc(COACH_NAME)}</h1>
-                    <p>${state.kioskTablet
-                        ? 'Вход для планшета: отметки, результаты и ранги.'
-                        : 'Вход для запуска тренировки на зале. Затем выберите режим: Тренер или TV.'}</p>
-                    ${configured ? '' : '<p class="ltv-error">Пароль тренера не настроен на сервере (coach_auth.php).</p>'}
-                    <form id="ltv-login-form">
-                        <input class="ltv-input" type="password" id="ltv-password" placeholder="Пароль" autocomplete="current-password" ${configured ? 'required' : 'disabled'}>
-                        <button class="ltv-btn ltv-btn--primary" type="submit" ${configured ? '' : 'disabled'}>Войти</button>
-                    </form>
+            <div class="ltv-screen ltv-screen--coach-pick">
+                <div class="ltv-card ltv-card--wide">
+                    <div class="ltv-badge">Легион силы</div>
+                    <h1>Выберите тренера</h1>
+                    <p>${needPassword
+                        ? 'Сначала тренер, затем пароль группы.'
+                        : 'После выбора откроется табло группы.'}</p>
+                    <div class="ltv-coach-grid" id="ltv-coach-grid">${cards}</div>
+                    ${needPassword ? `
+                    <form id="ltv-login-form" class="ltv-coach-pass" hidden>
+                        <p class="ltv-coach-pass-label">Пароль · <strong id="ltv-pass-coach-name"></strong></p>
+                        <input class="ltv-input" type="password" id="ltv-password" placeholder="Пароль" autocomplete="current-password" required>
+                        <button class="ltv-btn ltv-btn--primary" type="submit">Войти</button>
+                    </form>` : ''}
                     <p id="ltv-status" class="ltv-status"></p>
                 </div>
             </div>`;
+        const enterAfterAuth = async () => {
+            state.authenticated = true;
+            state.seenEvents = new Set();
+            state.celeb = null;
+            writeTabletDayAuth(currentCoach(), currentCoachName());
+            await loadBoard();
+            if (state.kioskTv) {
+                await enterTvMode();
+            } else if (state.kioskTablet) {
+                enterTabletMode();
+            } else {
+                renderModePick();
+            }
+        };
+
+        const showPass = async (slug, name) => {
+            setCoach(slug, name);
+            document.querySelectorAll('.ltv-coach-card').forEach((btn) => {
+                btn.classList.toggle('is-selected', btn.dataset.slug === slug);
+            });
+            if (!needPassword) {
+                state.authenticated = true;
+                state.seenEvents = new Set();
+                enterTvMode();
+                return;
+            }
+            // Уже вошли сегодня — пароль не спрашиваем
+            try {
+                setStatus('Проверяем сессию…');
+                const session = await checkSession();
+                if (session && session.authenticated) {
+                    setStatus('');
+                    await enterAfterAuth();
+                    return;
+                }
+            } catch (_) { /* покажем пароль */ }
+            setStatus('');
+            const form = document.getElementById('ltv-login-form');
+            const label = document.getElementById('ltv-pass-coach-name');
+            if (label) label.textContent = name;
+            if (form) {
+                form.hidden = false;
+                try {
+                    form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                } catch (_) { /* ignore */ }
+            }
+            const pass = document.getElementById('ltv-password');
+            if (pass) {
+                pass.value = '';
+                pass.focus();
+            }
+        };
+        document.getElementById('ltv-coach-grid')?.addEventListener('click', (e) => {
+            const btn = e.target.closest('.ltv-coach-card');
+            if (!btn) return;
+            showPass(btn.dataset.slug, btn.dataset.name);
+        });
         document.getElementById('ltv-login-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
             const password = document.getElementById('ltv-password')?.value || '';
             try {
                 setStatus('Входим…');
                 await login(password);
-                state.authenticated = true;
-                await loadBoard();
-                if (state.kioskTv) {
-                    await enterTvMode();
-                } else if (state.kioskTablet) {
-                    enterTabletMode();
-                } else {
-                    renderModePick();
-                }
+                await enterAfterAuth();
             } catch (err) {
                 setStatus(err.message || 'Ошибка входа', 'error');
             }
         });
+    }
+
+    function renderLogin() {
+        renderCoachPicker({ needPassword: true });
     }
 
     async function enterTvMode() {
@@ -1227,7 +1452,22 @@
     function enterTabletMode() {
         state.mode = 'coach';
         if (state.coachTab === 'plan') state.coachTab = 'roster';
+        startCoachLoop();
         render();
+    }
+
+    /** Планшет: мягкий poll, без сброса UI при выборе слота. */
+    function startCoachLoop() {
+        stopPolling();
+        state.pollTimer = setInterval(async () => {
+            if (state.mode !== 'coach') return;
+            if (state.slotPick || state.checkoutAsk) return;
+            try {
+                const prev = boardTickSignature(state.board);
+                await loadBoard();
+                if (boardTickSignature(state.board) !== prev) render();
+            } catch (_) { /* offline — оставим текущий экран */ }
+        }, 4000);
     }
 
     function renderModePick() {
@@ -1245,7 +1485,7 @@
         root().innerHTML = `
             <div class="ltv-screen">
                 <div class="ltv-card">
-                    <div class="ltv-badge">${esc(COACH_NAME)}</div>
+                    <div class="ltv-badge">${esc(currentCoachName())}</div>
                     <h1>Выберите режим</h1>
                     <p>Тренер — отметки, результаты и ранги на планшете. TV — табло на экране зала.</p>
                     <div class="ltv-mode-choice">
@@ -1273,7 +1513,7 @@
         });
         document.getElementById('ltv-logout')?.addEventListener('click', async () => {
             try {
-                await api(`/api/coach/logout.php?coach=${encodeURIComponent(COACH)}`, { method: 'POST' });
+                await api(`/api/coach/logout.php?coach=${encodeURIComponent(currentCoach())}`, { method: 'POST' });
             } catch (_) { /* ignore */ }
             state.authenticated = false;
             state.mode = null;
@@ -2015,7 +2255,7 @@
 
 
     async function loadPlansList() {
-        const data = await api(`/api/board/plans.php?coach=${encodeURIComponent(COACH)}`);
+        const data = await api(`/api/board/plans.php?coach=${encodeURIComponent(currentCoach())}`);
         state.plans = Array.isArray(data.plans) ? data.plans : [];
         state.activePlanId = data.activePlanId || '';
         if (data.state) state.board = data.state;
@@ -2027,7 +2267,7 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                coach: COACH,
+                coach: currentCoach(),
                 athleteKey: athlete.key,
                 name: athlete.name,
                 athleteId: athlete.id || 0,
@@ -2040,8 +2280,43 @@
         return data;
     }
 
+    /** Подпись абонемента: 2/8 или D */
+    function subLabel(a) {
+        const sub = a && a.subscription;
+        if (!sub) return '';
+        if (sub.hasDebt || sub.label === 'D') return 'D';
+        const used = Number(sub.used);
+        const total = Number(sub.total);
+        if (total > 0 && Number.isFinite(used)) return `${used}/${total}`;
+        if (sub.label) {
+            const m = String(sub.label).match(/(\d+)\s*(?:из|\/)\s*(\d+)/i);
+            if (m) return `${m[1]}/${m[2]}`;
+            return String(sub.label);
+        }
+        return '';
+    }
+
+    function subHtml(a) {
+        const sub = subLabel(a);
+        if (!sub) return '';
+        if (sub === 'D') {
+            return ` · <span class="ltv-sub ltv-sub--debt">D</span>`;
+        }
+        return ` · <span class="ltv-sub">${esc(sub)}</span>`;
+    }
+
+    /** Подпись под ФИО: абонемент только у отмеченных (17:00 · 2/8). */
+    function rosterItemHint(a) {
+        if (a.present) {
+            return `${slotLabel(a.presentSlot || a.homeSlot)}${subHtml(a)}`;
+        }
+        return esc(rankTitle(a));
+    }
+
     function renderCoach() {
-        stopPolling();
+        // На планшете poll уже крутится — не гасим его на каждом render.
+        if (!state.kioskTablet) stopPolling();
+        else if (!state.pollTimer) startCoachLoop();
         ensureClock();
         setBodyMode('coach');
         mountCelebOverlay();
@@ -2058,12 +2333,10 @@
             body = `
                 <div class="ltv-roster">
                     ${roster.map((a) => `
-                        <button type="button" class="ltv-roster-item${a.present ? ' is-on' : ''}" data-key="${esc(a.key)}">
+                        <button type="button" class="ltv-roster-item${a.present ? ' is-on' : ''}${subLabel(a) === 'D' ? ' has-debt' : ''}" data-key="${esc(a.key)}">
                             ${avaImgHtml(a)}
                             <strong>${esc(a.name)}</strong>
-                            <small>${a.present
-                                ? `На тренировке · ${slotLabel(a.presentSlot || a.homeSlot)}`
-                                : esc(rankTitle(a))}</small>
+                            <small>${rosterItemHint(a)}</small>
                         </button>`).join('')}
                 </div>
                 ${state.slotPick ? `
@@ -2159,10 +2432,12 @@
         root().innerHTML = `
             <div class="ltv-coach">
                 <header class="ltv-coach-header">
-                    <h1>${esc(COACH_NAME)}</h1>
+                    <h1>${esc(currentCoachName())}</h1>
                     <div class="ltv-coach-actions">
                         <div class="ltv-clock ltv-clock--coach" id="ltv-clock">${esc(formatClock())}</div>
-                        ${state.kioskTablet ? '' : '<button type="button" class="ltv-btn ltv-btn--ghost" id="ltv-back-modes">Режимы</button>'}
+                        ${state.kioskTablet
+                            ? '<button type="button" class="ltv-btn ltv-btn--ghost" id="ltv-switch-coach">Сменить тренера</button>'
+                            : '<button type="button" class="ltv-btn ltv-btn--ghost" id="ltv-back-modes">Режимы</button>'}
                     </div>
                 </header>
                 <div class="ltv-tabs">
@@ -2202,6 +2477,15 @@
             if (state.kioskTablet) return;
             state.mode = null;
             renderModePick();
+        });
+
+        document.getElementById('ltv-switch-coach')?.addEventListener('click', async () => {
+            stopPolling();
+            // Сессию на сегодня не сбрасываем — при возврате к тренеру пароль не нужен
+            state.mode = null;
+            state.board = null;
+            state.seenEvents = new Set();
+            renderCoachPicker({ needPassword: true });
         });
 
         clearRosterLongPress();
@@ -2340,7 +2624,7 @@
                     const data = await api('/api/board/plans.php', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ coach: COACH, action: 'activate', id }),
+                        body: JSON.stringify({ coach: currentCoach(), action: 'activate', id }),
                     });
                     state.plans = Array.isArray(data.plans) ? data.plans : state.plans;
                     state.activePlanId = data.activePlanId || id;
@@ -2365,7 +2649,7 @@
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            coach: COACH,
+                            coach: currentCoach(),
                             name: input.dataset.name,
                             athleteId: Number(input.dataset.id || 0),
                             exercise: input.dataset.ex,
@@ -2394,7 +2678,7 @@
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            coach: COACH,
+                            coach: currentCoach(),
                             name: btn.dataset.name,
                             athleteId: Number(btn.dataset.id || 0),
                             markIndex: Number(btn.dataset.idx),
@@ -2430,12 +2714,36 @@
     async function boot() {
         if (!root()) return;
         try {
-            // Kiosk TV (APK / ?mode=tv): публичное табло, без пароля.
-            // Выбор тренера — позже; пока trial-coach (kasatkin).
+            // Kiosk TV: выбор тренера → публичное табло без пароля.
             if (state.kioskTv) {
-                state.authenticated = true;
-                await enterTvMode();
+                renderCoachPicker({ needPassword: false });
                 return;
+            }
+            // Планшет: пароль раз в сутки; если сессия жива — сразу в киоск.
+            if (state.kioskTablet) {
+                const dayAuth = readTabletDayAuth();
+                if (isTabletDayAuthFresh(dayAuth) && BOARD_COACHES.some((c) => c.slug === dayAuth.coach)) {
+                    const hit = BOARD_COACHES.find((c) => c.slug === dayAuth.coach);
+                    setCoach(dayAuth.coach, (hit && hit.name) || dayAuth.name);
+                    try {
+                        const session = await checkSession();
+                        if (session && session.authenticated) {
+                            state.authenticated = true;
+                            await loadBoard();
+                            enterTabletMode();
+                            return;
+                        }
+                    } catch (_) { /* покажем выбор тренера */ }
+                }
+                renderCoachPicker({ needPassword: true });
+                return;
+            }
+            const saved = safeLsGet('ltv-coach-slug');
+            if (saved && BOARD_COACHES.some((c) => c.slug === saved)) {
+                const hit = BOARD_COACHES.find((c) => c.slug === saved);
+                setCoach(saved, hit && hit.name);
+            } else {
+                setCoach(DEFAULT_COACH, DEFAULT_COACH_NAME);
             }
             const session = await checkSession();
             state.authenticated = !!session.authenticated;
@@ -2444,10 +2752,6 @@
                 return;
             }
             await loadBoard();
-            if (state.kioskTablet) {
-                enterTabletMode();
-                return;
-            }
             renderModePick();
         } catch (err) {
             root().innerHTML = `<div class="ltv-screen"><div class="ltv-card"><h1>Ошибка</h1><p class="ltv-error">${esc(err.message || 'Не удалось загрузить')}</p></div></div>`;

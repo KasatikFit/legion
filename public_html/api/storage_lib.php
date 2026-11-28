@@ -75,3 +75,54 @@ function storage_write_json($path, $data) {
 
     return $written !== false;
 }
+
+/**
+ * Атомарный read-modify-write под LOCK_EX.
+ * Нужен для board: иначе check-in + notify_result/push_event затирают attendance.
+ *
+ * @param callable $mutator function (array $data): array
+ * @return array итоговые данные после мутации
+ */
+function storage_update_json($path, $mutator, $default = array()) {
+    if (!is_callable($mutator)) {
+        throw new InvalidArgumentException('storage_update_json: нужен callable');
+    }
+    $dir = dirname($path);
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0755, true);
+    }
+
+    $fp = fopen($path, 'c+');
+    if ($fp === false) {
+        throw new RuntimeException('Не удалось открыть файл для обновления: ' . $path);
+    }
+
+    flock($fp, LOCK_EX);
+    try {
+        rewind($fp);
+        $content = stream_get_contents($fp);
+        $data = json_decode((string) $content, true);
+        if (!is_array($data)) {
+            $data = is_array($default) ? $default : array();
+        }
+        $next = call_user_func($mutator, $data);
+        if (!is_array($next)) {
+            throw new RuntimeException('storage_update_json: mutator должен вернуть array');
+        }
+        $json = json_encode($next, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        if ($json === false) {
+            throw new RuntimeException('storage_update_json: JSON encode failed');
+        }
+        ftruncate($fp, 0);
+        rewind($fp);
+        $written = fwrite($fp, $json);
+        fflush($fp);
+        if ($written === false) {
+            throw new RuntimeException('storage_update_json: write failed');
+        }
+        return $next;
+    } finally {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+    }
+}

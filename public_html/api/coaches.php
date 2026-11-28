@@ -29,8 +29,43 @@ function legion_coach_uses_mysql($slug) {
     return $storage === 'mysql';
 }
 
-function legion_coach_nav_icon() {
-    return '🏋️';
+function legion_coach_nav_icon($slug = '') {
+    $slug = strtolower(trim((string) $slug));
+    $slug = preg_replace('/[^a-z0-9\-]/', '', $slug);
+    if ($slug === '') {
+        return '🏋️';
+    }
+
+    $root = dirname(__DIR__);
+    // Фото-аватар (PNG/JPG) важнее монохромного SVG; SVG — запасной вариант
+    $candidates = array(
+        'images/coach-icons/coach-icon-' . $slug . '.png',
+        'images/coach-icons/coach-icon-' . $slug . '.jpg',
+        'images/coach-icons/coach-icon-' . $slug . '.jpeg',
+        'images/coach-icons/coach-icon-' . $slug . '.webp',
+        'images/coach-icons/coach-icon-' . $slug . '.svg',
+    );
+    $rel = '';
+    foreach ($candidates as $cand) {
+        if (is_file($root . '/' . $cand)) {
+            $rel = $cand;
+            break;
+        }
+    }
+    if ($rel === '') {
+        return '🏋️';
+    }
+
+    if (!function_exists('legion_asset_version')) {
+        require_once $root . '/legion-version.php';
+    }
+    $ver = (int) legion_asset_version();
+    $src = '/' . $rel . '?v=' . $ver;
+    $isSvg = substr($rel, -4) === '.svg';
+    return '<img src="' . htmlspecialchars($src, ENT_QUOTES, 'UTF-8')
+        . '" alt="" width="56" height="56" decoding="async"'
+        . ($isSvg ? ' class="legion-site-nav__coach-icon-img--mono"' : '')
+        . '>';
 }
 
 function legion_coach_slug_from_script() {

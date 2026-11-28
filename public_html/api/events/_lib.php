@@ -99,6 +99,8 @@ function legion_mb_ensure_schema(PDO $pdo) {
             'ALTER TABLE legion_mb_players ADD COLUMN cosmetics_json TEXT NULL',
         'quest_json' =>
             'ALTER TABLE legion_mb_players ADD COLUMN quest_json TEXT NULL',
+        'pushup_calib_json' =>
+            'ALTER TABLE legion_mb_players ADD COLUMN pushup_calib_json TEXT NULL',
     );
 
     $changed = false;
@@ -241,6 +243,9 @@ function legion_mb_require_player_session(PDO $pdo, $token) {
     if (legion_mb_has_col($pdo, 'quest_json')) {
         $select .= ', p.quest_json';
     }
+    if (legion_mb_has_col($pdo, 'pushup_calib_json')) {
+        $select .= ', p.pushup_calib_json';
+    }
     $stmt = $pdo->prepare(
         "SELECT $select
          FROM legion_mb_sessions s
@@ -329,6 +334,9 @@ function legion_mb_player_public_row(array $row) {
         }
     }
     $quest = legion_mb_decode_json_field(isset($row['quest_json']) ? $row['quest_json'] : null);
+    $pushupCalib = legion_mb_decode_json_field(
+        isset($row['pushup_calib_json']) ? $row['pushup_calib_json'] : null
+    );
     return array(
         'id' => isset($row['id']) ? (int) $row['id'] : (isset($row['player_id']) ? (int) $row['player_id'] : 0),
         'nickname' => $row['nickname'],
@@ -344,6 +352,7 @@ function legion_mb_player_public_row(array $row) {
         'ownedCosmetics' => array_values(array_unique($owned)),
         'equipped' => $equipped,
         'dailyQuest' => $quest,
+        'pushupCalibration' => $pushupCalib,
         'lastActiveDay' => $row['last_active_day'],
         'bannersCleared' => (int) $row['banners_cleared'],
         'challengesCleared' => (int) $row['challenges_cleared'],
@@ -465,6 +474,9 @@ function legion_mb_sync_progress(PDO $pdo, $playerId, array $profile, array $pro
     }
     if (legion_mb_has_col($pdo, 'quest_json')) {
         $selectCols .= ', quest_json';
+    }
+    if (legion_mb_has_col($pdo, 'pushup_calib_json')) {
+        $selectCols .= ', pushup_calib_json';
     }
 
     $stmt = $pdo->prepare("SELECT $selectCols FROM legion_mb_players WHERE id = ?");
@@ -588,6 +600,46 @@ function legion_mb_sync_progress(PDO $pdo, $playerId, array $profile, array $pro
         }
         $sets[] = 'quest_json = ?';
         $params[] = json_encode($q);
+    }
+
+    // Калибровка отжиманий: клиент присылает объект или null (стереть).
+    if (legion_mb_has_col($pdo, 'pushup_calib_json') && array_key_exists('pushupCalibration', $profile)) {
+        $incoming = $profile['pushupCalibration'];
+        if ($incoming === null) {
+            $sets[] = 'pushup_calib_json = NULL';
+        } elseif (is_array($incoming)) {
+            $prevCal = legion_mb_decode_json_field(
+                isset($cur['pushup_calib_json']) ? $cur['pushup_calib_json'] : null
+            );
+            $useIncoming = true;
+            if (is_array($prevCal) && !empty($prevCal['updatedAt']) && !empty($incoming['updatedAt'])) {
+                $tPrev = strtotime((string) $prevCal['updatedAt']);
+                $tIn = strtotime((string) $incoming['updatedAt']);
+                if ($tPrev !== false && $tIn !== false && $tPrev > $tIn) {
+                    $useIncoming = false;
+                }
+            }
+            if ($useIncoming) {
+                $top = isset($incoming['topAngle']) ? (float) $incoming['topAngle'] : 0;
+                $bottom = isset($incoming['bottomAngle']) ? (float) $incoming['bottomAngle'] : 0;
+                $range = isset($incoming['range']) ? (float) $incoming['range'] : ($top - $bottom);
+                if ($range >= 20 && $top > $bottom) {
+                    $sets[] = 'pushup_calib_json = ?';
+                    $params[] = json_encode(array(
+                        'version' => 1,
+                        'updatedAt' => isset($incoming['updatedAt'])
+                            ? (string) $incoming['updatedAt']
+                            : date('c'),
+                        'topAngle' => $top,
+                        'bottomAngle' => $bottom,
+                        'range' => $range,
+                        'downRatio' => isset($incoming['downRatio']) ? (float) $incoming['downRatio'] : 0.28,
+                        'upRatio' => isset($incoming['upRatio']) ? (float) $incoming['upRatio'] : 0.74,
+                        'sampleReps' => isset($incoming['sampleReps']) ? (int) $incoming['sampleReps'] : 0,
+                    ));
+                }
+            }
+        }
     }
 
     $params[] = $playerId;
@@ -759,6 +811,9 @@ function legion_mb_fetch_player(PDO $pdo, $playerId) {
     }
     if (legion_mb_has_col($pdo, 'quest_json')) {
         $select .= ', quest_json';
+    }
+    if (legion_mb_has_col($pdo, 'pushup_calib_json')) {
+        $select .= ', pushup_calib_json';
     }
     $stmt = $pdo->prepare("SELECT $select FROM legion_mb_players WHERE id = ? LIMIT 1");
     $stmt->execute(array($playerId));

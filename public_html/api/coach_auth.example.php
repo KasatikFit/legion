@@ -8,24 +8,48 @@
  */
 return array(
     'yakutin' => array(
-        'password' => 'change-me-yakutin',
+        'password' => 'yakutin',
     ),
     'nikonov' => array(
-        'password' => 'change-me-nikonov',
+        'password' => 'nikonov',
     ),
     'kasatkin' => array(
-        'password' => 'change-me-kasatkin',
+        'password' => 'kasatkin',
     ),
     'parkhaev' => array(
-        'password' => 'change-me-parkhaev',
+        'password' => 'parkhaev',
     ),
     'makarenkov' => array(
-        'password' => 'change-me-makarenkov',
+        'password' => 'makarenkov',
     ),
     'kostin' => array(
-        'password' => 'change-me-kostin',
+        'password' => 'kostin',
+    ),
+    'prigozhin-aleksandr' => array(
+        'password' => 'prigozhin',
+    ),
+    'tarasenko-georgiy' => array(
+        'password' => 'tarasenko',
+    ),
+    'yudin-dmitriy' => array(
+        'password' => 'yudin',
+    ),
+    'cherkasov-aleksandr' => array(
+        'password' => 'cherkasov',
+    ),
+    'zubchenko-aleksandr' => array(
+        'password' => 'zubchenko',
+    ),
+    'kostikov' => array(
+        'password' => 'kostikov',
+    ),
+    'bezrukov' => array(
+        'password' => 'bezrukov',
+    ),
+    'nikiforov-yaroslav' => array(
+        'password' => 'nikiforov',
     ),
     'pilot-demo' => array(
-        'password' => 'pilot2026',
+        'password' => 'pilot',
     ),
 );

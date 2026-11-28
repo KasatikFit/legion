@@ -201,14 +201,8 @@ const LegionPilotRating = {
             );
             modalPhoto.onerror = () => LegionPilotPhotos.onImgError(modalPhoto);
             if (photoFrame) {
-                let emojiEl = photoFrame.querySelector('.pilot-avatar-emoji');
-                if (!emojiEl) {
-                    emojiEl = document.createElement('span');
-                    emojiEl.className = 'pilot-avatar-emoji pilot-avatar-emoji--modal';
-                    emojiEl.setAttribute('aria-hidden', 'true');
-                    photoFrame.appendChild(emojiEl);
-                }
-                emojiEl.textContent = LegionPilotPhotos.emojiFor(athlete);
+                const emojiEl = photoFrame.querySelector('.pilot-avatar-emoji');
+                if (emojiEl) emojiEl.remove();
             }
         } else if (modalPhoto) {
             modalPhoto.src = athlete.photo || '';
@@ -244,7 +238,7 @@ const LegionPilotRating = {
 
 
 
-        LegionCore.setOpenAthlete(name);
+        LegionCore.setOpenAthlete(name, this.coachSlug);
 
         modal.classList.add('active');
 

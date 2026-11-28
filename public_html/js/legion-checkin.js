@@ -11,10 +11,11 @@
 
     const state = {
         board: null,
-        tab: 'checkin', // checkin | results | ranks
+        tab: 'checkin', // checkin | results | ranks | rating-hall | rating-club
         query: '',
         detailKey: null,
         slotPick: null,
+        checkoutAsk: null, // athlete to remove check-in
         flash: null,
         flashTimer: null,
         status: '',
@@ -22,6 +23,9 @@
         serverOffsetMs: 0,
         pollTimer: null,
         busy: false,
+        ratings: null,
+        ratingsAt: 0,
+        ratingsLoading: false,
     };
 
     function root() {
@@ -167,14 +171,134 @@
         if (!row) return '—';
         if (row.rankName) return row.rankName;
         const p = row.rankProgress || {};
+        if (p.rankName) return p.rankName;
         return p.leagueLabel ? `${p.leagueLabel} · старт` : 'Без ранга';
+    }
+
+    function athleteResultsMeta(a) {
+        const hall = a.hallPlace != null ? a.hallPlace : a.place;
+        const club = a.clubPlace;
+        const rank = rankTitle(a);
+        const done = a.rankProgress?.completed != null ? a.rankProgress.completed : 0;
+        const total = a.rankProgress?.total != null ? a.rankProgress.total : 20;
+        const hallPart = hall ? `${hall} место в зале` : '— место в зале';
+        const clubPart = club ? `${club} в клубе` : '— в клубе';
+        return `${hallPart}, ${clubPart}, ранг: ${rank} ${done} из ${total} упражнений в лиге выполнено`;
+    }
+
+    const PRESENT_CACHE_KEY = `lci-present-cache:${COACH}`;
+
+    function safeLsGet(key) {
+        try {
+            return window.localStorage ? localStorage.getItem(key) : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function safeLsSet(key, value) {
+        try {
+            if (window.localStorage) localStorage.setItem(key, value);
+        } catch (_) { /* ignore */ }
+    }
+
+    function readPresentCache() {
+        try {
+            const raw = safeLsGet(PRESENT_CACHE_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (!parsed || !Array.isArray(parsed.present)) return null;
+            return parsed;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function writePresentCache(board) {
+        if (!board || !board.date) return;
+        try {
+            safeLsSet(PRESENT_CACHE_KEY, JSON.stringify({
+                date: String(board.date || ''),
+                present: Array.isArray(board.present) ? board.present : [],
+                savedAt: Date.now(),
+            }));
+        } catch (_) { /* ignore */ }
+    }
+
+    function patchRosterPresentFlags(list, presentRows) {
+        if (!Array.isArray(list)) return list;
+        const byKey = new Map();
+        (presentRows || []).forEach((row) => {
+            if (row && row.key) byKey.set(row.key, row);
+        });
+        return list.map((a) => {
+            if (!a || !a.key) return a;
+            const hit = byKey.get(a.key);
+            if (hit) {
+                return Object.assign({}, a, {
+                    present: true,
+                    presentInSession: true,
+                    presentSlot: hit.presentSlot != null ? hit.presentSlot : (hit.slot != null ? hit.slot : a.presentSlot),
+                });
+            }
+            if (a.present) {
+                return Object.assign({}, a, {
+                    present: false,
+                    presentInSession: false,
+                    presentSlot: null,
+                });
+            }
+            return a;
+        });
+    }
+
+    function applyBoard(data, opts) {
+        const options = opts || {};
+        const prev = state.board;
+        let next = data;
+        if (!next || typeof next !== 'object') return prev;
+
+        const nextDate = String(next.date || '');
+        let nextPresent = Array.isArray(next.present) ? next.present : [];
+        const prevPresent = Array.isArray(prev && prev.present) ? prev.present : [];
+        const prevDate = String((prev && prev.date) || '');
+
+        if (!options.trustEmptyPresent
+            && nextPresent.length === 0
+            && prevPresent.length > 0
+            && nextDate
+            && nextDate === prevDate) {
+            nextPresent = prevPresent;
+            next = Object.assign({}, next, {
+                present: nextPresent,
+                presentCount: nextPresent.length,
+                rosterAll: patchRosterPresentFlags(next.rosterAll, nextPresent),
+                roster: patchRosterPresentFlags(next.roster, nextPresent),
+            });
+        }
+
+        if (nextPresent.length === 0 && !options.trustEmptyPresent) {
+            const cached = readPresentCache();
+            if (cached && cached.date === nextDate && cached.present.length > 0) {
+                nextPresent = cached.present;
+                next = Object.assign({}, next, {
+                    present: nextPresent,
+                    presentCount: nextPresent.length,
+                    rosterAll: patchRosterPresentFlags(next.rosterAll || next.roster, nextPresent),
+                    roster: patchRosterPresentFlags(next.roster, nextPresent),
+                });
+            }
+        }
+
+        writePresentCache(next);
+        state.board = next;
+        syncServerTime(next);
+        return next;
     }
 
     async function loadBoard() {
         const data = await api(`/api/board/state.php?coach=${encodeURIComponent(COACH)}`);
-        syncServerTime(data);
-        state.board = data;
-        return data;
+        return applyBoard(data);
     }
 
     async function doCheckin(athlete, action, slot) {
@@ -190,12 +314,15 @@
                 slot,
             }),
         });
-        if (data.state) {
-            syncServerTime(data.state);
-            state.board = data.state;
-        }
+        if (data.state) applyBoard(data.state, { trustEmptyPresent: true });
         state.slotPick = null;
         return data;
+    }
+
+    function placeBadgeHtml(athlete) {
+        const place = athlete && athlete.place != null ? Number(athlete.place) : 0;
+        if (!place || place < 1) return '';
+        return `<span class="lci-place" aria-label="Место ${place}">${place}</span>`;
     }
 
     function showFlash(athlete, slot) {
@@ -255,6 +382,54 @@
             </div>`;
     }
 
+    function renderCheckoutAsk() {
+        if (!state.checkoutAsk) return '';
+        const a = state.checkoutAsk;
+        return `
+            <div class="lci-modal" id="lci-checkout-ask" role="dialog" aria-modal="true" aria-labelledby="lci-checkout-title">
+                <div class="lci-modal-card lci-modal-card--confirm">
+                    ${avaImgHtml(a)}
+                    <h2 id="lci-checkout-title">Удалить отметку?</h2>
+                    <p class="lci-confirm-text">Вы хотите удалить отметку <strong>${esc(a.name)}</strong> с занятия?</p>
+                    <div class="lci-confirm-actions">
+                        <button type="button" class="lci-btn lci-btn--primary lci-btn--lg" id="lci-checkout-ok">ОК</button>
+                        <button type="button" class="lci-btn lci-btn--ghost lci-btn--lg" id="lci-checkout-cancel">Отмена</button>
+                    </div>
+                </div>
+            </div>`;
+    }
+
+    function subLabel(a) {
+        const sub = a && a.subscription;
+        if (!sub) return '';
+        if (sub.hasDebt || sub.label === 'D') return 'D';
+        const used = Number(sub.used);
+        const total = Number(sub.total);
+        if (total > 0 && Number.isFinite(used)) return `${used}/${total}`;
+        if (sub.label) {
+            const m = String(sub.label).match(/(\d+)\s*(?:из|\/)\s*(\d+)/i);
+            if (m) return `${m[1]}/${m[2]}`;
+            return String(sub.label);
+        }
+        return '';
+    }
+
+    function checkinCardHint(a) {
+        const sub = subLabel(a);
+        const subHtml = sub
+            ? (sub === 'D'
+                ? ` · <span class="lci-sub lci-sub--debt">D</span>`
+                : ` · <span class="lci-sub">${esc(sub)}</span>`)
+            : '';
+        if (a.present) {
+            return `${slotLabel(a.presentSlot || a.homeSlot)}${subHtml}`;
+        }
+        if (sub) {
+            return `<span class="lci-sub${sub === 'D' ? ' lci-sub--debt' : ''}">${esc(sub)}</span> · нажми, чтобы отметиться`;
+        }
+        return 'Нажми, чтобы отметиться';
+    }
+
     function renderCheckinTab() {
         const list = filteredRoster();
         if (!list.length) {
@@ -263,12 +438,11 @@
         return `
             <div class="lci-grid">
                 ${list.map((a) => `
-                    <button type="button" class="lci-card${a.present ? ' is-on' : ''}" data-checkin-key="${esc(a.key)}">
+                    <button type="button" class="lci-card${a.present ? ' is-on' : ''}${subLabel(a) === 'D' ? ' has-debt' : ''}" data-checkin-key="${esc(a.key)}">
+                        ${placeBadgeHtml(a)}
                         ${avaImgHtml(a)}
                         <strong>${esc(a.name)}</strong>
-                        <small>${a.present
-                            ? `На тренировке · ${slotLabel(a.presentSlot || a.homeSlot)}`
-                            : 'Нажми, чтобы отметиться'}</small>
+                        <small>${checkinCardHint(a)}</small>
                     </button>`).join('')}
             </div>`;
     }
@@ -285,7 +459,7 @@
                         ${avaImgHtml(a)}
                         <div>
                             <strong>${esc(a.name)}</strong>
-                            <small>${esc(rankTitle(a))}${a.present ? ` · на зале ${slotLabel(a.presentSlot)}` : ''}</small>
+                            <small>${esc(athleteResultsMeta(a))}</small>
                         </div>
                     </button>`).join('')}
             </div>`;
@@ -300,7 +474,7 @@
                     ${avaImgHtml(athlete)}
                     <div>
                         <h2>${esc(athlete.name)}</h2>
-                        <small>${esc(rankTitle(athlete))}</small>
+                        <small>${esc(athleteResultsMeta(athlete))}</small>
                     </div>
                 </div>
                 <div class="lci-ex-grid">
@@ -330,7 +504,7 @@
                     ${avaImgHtml(athlete)}
                     <div>
                         <h2>${esc(athlete.name)}</h2>
-                        <small>${esc(athlete.rankProgress?.leagueLabel || 'Бронза')} · ${athlete.rankProgress?.completed || 0}/${athlete.rankProgress?.total || 20}</small>
+                        <small>${esc(athleteResultsMeta(athlete))}</small>
                     </div>
                 </div>
                 <div class="lci-rank-grid">
@@ -349,8 +523,70 @@
             </div>`;
     }
 
+    function isRatingTab(tab) {
+        return tab === 'rating-hall' || tab === 'rating-club';
+    }
+
+    function filteredRatingRows(kind) {
+        const list = (state.ratings && state.ratings[kind]) || [];
+        const q = state.query.trim().toLowerCase();
+        if (!q) return list;
+        return list.filter((a) => String(a.name || '').toLowerCase().includes(q));
+    }
+
+    function renderRatingTab(kind) {
+        if (state.ratingsLoading && !state.ratings) {
+            return '<p class="lci-empty">Загружаем рейтинг…</p>';
+        }
+        const rows = filteredRatingRows(kind);
+        if (!rows.length) {
+            return `<p class="lci-empty">${state.query ? 'Никого не найдено' : 'Пока нет результатов в рейтинге'}</p>`;
+        }
+        const title = kind === 'hall' ? 'Рейтинг зала' : 'Общий рейтинг клуба';
+        return `
+            <div class="lci-rating">
+                <p class="lci-rating-note">${esc(title)}</p>
+                <ol class="lci-rating-list">
+                    ${rows.map((a) => `
+                        <li class="lci-rating-row${!a.coachSlug || a.coachSlug === COACH ? ' is-group' : ''}">
+                            <span class="lci-rating-place">${a.place || '—'}</span>
+                            ${avaImgHtml(a, 'lci-rating-ava')}
+                            <div class="lci-rating-meta">
+                                <strong>${esc(a.name)}</strong>
+                                <small>${kind === 'club' && a.coachName ? esc(a.coachName) : ''}</small>
+                            </div>
+                            ${kind === 'hall' && a.total != null
+                                ? `<span class="lci-rating-points" aria-label="${a.total} очков">${a.total}</span>`
+                                : (kind === 'club' && a.total != null
+                                    ? `<span class="lci-rating-points" aria-label="${a.total} очков">${a.total}</span>`
+                                    : '')}
+                        </li>`).join('')}
+                </ol>
+            </div>`;
+    }
+
+    async function ensureRatings(force) {
+        const fresh = state.ratings && (Date.now() - (state.ratingsAt || 0) < 25000);
+        if (!force && fresh) return state.ratings;
+        if (state.ratingsLoading) return state.ratings;
+        state.ratingsLoading = true;
+        try {
+            const data = await api(`/api/board/ratings.php?coach=${encodeURIComponent(COACH)}`);
+            state.ratings = {
+                hall: Array.isArray(data.hall) ? data.hall : [],
+                club: Array.isArray(data.club) ? data.club : [],
+            };
+            state.ratingsAt = Date.now();
+            return state.ratings;
+        } finally {
+            state.ratingsLoading = false;
+        }
+    }
+
     function renderBody() {
         if (state.tab === 'checkin') return renderCheckinTab();
+        if (state.tab === 'rating-hall') return renderRatingTab('hall');
+        if (state.tab === 'rating-club') return renderRatingTab('club');
         if (state.detailKey) {
             const athlete = findAthlete(state.detailKey);
             if (!athlete) {
@@ -386,12 +622,15 @@
                     <button type="button" class="lci-tab${state.tab === 'checkin' ? ' is-active' : ''}" data-tab="checkin">Отметка</button>
                     <button type="button" class="lci-tab${state.tab === 'results' ? ' is-active' : ''}" data-tab="results">Результаты</button>
                     <button type="button" class="lci-tab${state.tab === 'ranks' ? ' is-active' : ''}" data-tab="ranks">Ранги</button>
+                    <button type="button" class="lci-tab${state.tab === 'rating-hall' ? ' is-active' : ''}" data-tab="rating-hall">Рейтинг зала</button>
+                    <button type="button" class="lci-tab${state.tab === 'rating-club' ? ' is-active' : ''}" data-tab="rating-club">Общий рейтинг</button>
                 </nav>
                 ${showSearch ? `<input class="lci-search" id="lci-search" type="search" placeholder="Найди себя…" value="${esc(state.query)}" enterkeyhint="search" autocomplete="off">` : ''}
                 <div id="lci-body">${renderBody()}</div>
                 <p id="lci-status" class="lci-status${state.statusKind ? ' is-' + state.statusKind : ''}">${esc(state.status)}</p>
             </div>
             ${renderSlotPick()}
+            ${renderCheckoutAsk()}
             ${renderFlash()}`;
 
         bindUi();
@@ -399,11 +638,20 @@
 
     function bindUi() {
         root().querySelectorAll('[data-tab]').forEach((btn) => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', async () => {
                 state.tab = btn.getAttribute('data-tab') || 'checkin';
                 state.detailKey = null;
                 state.slotPick = null;
+                state.checkoutAsk = null;
                 render();
+                if (isRatingTab(state.tab)) {
+                    try {
+                        await ensureRatings(false);
+                        if (isRatingTab(state.tab)) render();
+                    } catch (err) {
+                        setStatus(err.message || 'Не удалось загрузить рейтинг', 'error');
+                    }
+                }
             });
         });
 
@@ -414,6 +662,8 @@
                 const body = document.getElementById('lci-body');
                 if (!body) return;
                 if (state.tab === 'checkin') body.innerHTML = renderCheckinTab();
+                else if (state.tab === 'rating-hall') body.innerHTML = renderRatingTab('hall');
+                else if (state.tab === 'rating-club') body.innerHTML = renderRatingTab('club');
                 else if (!state.detailKey) {
                     body.innerHTML = state.tab === 'ranks'
                         ? renderAthleteList('ranks')
@@ -449,6 +699,35 @@
             });
         });
 
+        document.getElementById('lci-checkout-cancel')?.addEventListener('click', () => {
+            state.checkoutAsk = null;
+            render();
+        });
+        document.getElementById('lci-checkout-ask')?.addEventListener('click', (e) => {
+            if (e.target === e.currentTarget) {
+                state.checkoutAsk = null;
+                render();
+            }
+        });
+        document.getElementById('lci-checkout-ok')?.addEventListener('click', async () => {
+            const athlete = state.checkoutAsk;
+            if (!athlete || state.busy) return;
+            state.busy = true;
+            try {
+                setStatus('Снимаем…');
+                const outSlot = athlete.presentSlot || athlete.homeSlot || checkinSlotNow() || 17;
+                state.checkoutAsk = null;
+                await doCheckin(athlete, 'out', outSlot);
+                setStatus('Отметка снята', 'ok');
+                render();
+            } catch (err) {
+                setStatus(err.message || 'Ошибка', 'error');
+                render();
+            } finally {
+                state.busy = false;
+            }
+        });
+
         root().querySelectorAll('input[data-result-ex]').forEach((input) => {
             const save = async () => {
                 const raw = input.value.trim();
@@ -469,10 +748,7 @@
                             value: num,
                         }),
                     });
-                    if (data.state) {
-                        syncServerTime(data.state);
-                        state.board = data.state;
-                    }
+                    if (data.state) applyBoard(data.state);
                     input.dataset.saved = String(num);
                     setStatus('Результат сохранён', 'ok');
                     render();
@@ -505,10 +781,7 @@
                             value: next,
                         }),
                     });
-                    if (data.state) {
-                        syncServerTime(data.state);
-                        state.board = data.state;
-                    }
+                    if (data.state) applyBoard(data.state);
                     setStatus(next ? 'Норма отмечена' : 'Норма снята', 'ok');
                     render();
                 } catch (err) {
@@ -529,19 +802,17 @@
                 if (!athlete) return;
 
                 if (athlete.present) {
-                    if (!confirm(`Снять отметку у «${athlete.name}»?`)) return;
-                    state.busy = true;
-                    try {
-                        setStatus('Снимаем…');
-                        const outSlot = athlete.presentSlot || athlete.homeSlot || checkinSlotNow() || 17;
-                        await doCheckin(athlete, 'out', outSlot);
-                        setStatus('Отметка снята', 'ok');
-                        render();
-                    } catch (err) {
-                        setStatus(err.message || 'Ошибка', 'error');
-                    } finally {
-                        state.busy = false;
-                    }
+                    state.checkoutAsk = {
+                        key: athlete.key,
+                        name: athlete.name,
+                        id: athlete.id || 0,
+                        photo: athletePhoto(athlete),
+                        avatarIndex: athlete.avatarIndex || 1,
+                        hasPhoto: athlete.hasPhoto,
+                        presentSlot: athlete.presentSlot,
+                        homeSlot: athlete.homeSlot,
+                    };
+                    render();
                     return;
                 }
 
@@ -591,7 +862,7 @@
     function startPoll() {
         if (state.pollTimer) clearInterval(state.pollTimer);
         state.pollTimer = setInterval(async () => {
-            if (state.busy || state.flash || state.slotPick) return;
+            if (state.busy || state.flash || state.slotPick || state.checkoutAsk) return;
             try {
                 const prevKey = state.detailKey;
                 await loadBoard();

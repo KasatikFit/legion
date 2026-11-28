@@ -22,8 +22,8 @@ function legion_exercises_config() {
         array(
             'key' => 'hang',
             'tab' => 'hang',
-            'label' => 'Вис (сек)',
-            'tableTitle' => 'Вис (сек)',
+            'label' => 'Вис (секунды)',
+            'tableTitle' => 'Вис (секунды)',
             'csvMatch' => 'вис',
         ),
         array(

@@ -12,8 +12,13 @@ try {
     exit;
 }
 
+$authenticated = legion_coach_is_authenticated($coach);
 echo json_encode(array(
-    'authenticated' => legion_coach_is_authenticated($coach),
+    'authenticated' => $authenticated,
     'authConfigured' => legion_coach_auth_is_configured($coach),
     'coach' => $coach,
+    'authDay' => function_exists('legion_coach_auth_today') ? legion_coach_auth_today() : date('Y-m-d'),
+    'authMode' => $authenticated
+        ? (legion_coach_auth_token_from_request() !== '' ? 'token' : 'session')
+        : 'none',
 ), JSON_UNESCAPED_UNICODE);

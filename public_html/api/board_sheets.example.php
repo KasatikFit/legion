@@ -15,7 +15,8 @@
  * 4. Деплой → Веб-приложение (выполнять от меня, доступ: Все / Anyone).
  * 5. URL веб-приложения → webhookUrl ниже; тот же SECRET → secret.
  *
- * PHP шлёт JSON: { secret, action: preview|export, date, athletes, families, marks }.
+ * PHP шлёт JSON: { secret, action: preview|export|snapshot|subs_status|day_marks, date, athletes, families, marks, limitDays }.
+ * action=snapshot — чтение ведомости; day_marks — отметки за одну дату (админ → МойКласс).
  */
 return array(
     'webhookUrl' => '', // https://script.google.com/macros/s/XXXX/exec

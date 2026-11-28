@@ -106,7 +106,7 @@ html, body {
 
 .lci-tabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 8px;
 }
 
@@ -116,12 +116,13 @@ html, body {
     background: var(--lci-surface);
     color: var(--lci-text);
     border-radius: 12px;
-    padding: 14px 10px;
+    padding: 12px 6px;
     font-family: var(--lci-font);
-    font-size: 1rem;
-    letter-spacing: 0.03em;
+    font-size: 0.82rem;
+    letter-spacing: 0.02em;
     text-transform: uppercase;
     cursor: pointer;
+    line-height: 1.15;
 }
 
 .lci-tab.is-active {
@@ -152,6 +153,7 @@ html, body {
 }
 
 .lci-card {
+    position: relative;
     appearance: none;
     border: 2px solid var(--lci-border);
     background: var(--lci-surface);
@@ -172,8 +174,31 @@ html, body {
 }
 
 .lci-card.is-on {
-    border-color: var(--lci-ok);
-    background: var(--lci-ok-bg);
+    border-color: var(--lci-red);
+    background: rgba(200, 16, 46, 0.1);
+}
+
+.lci-place {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: #2a2a33;
+    color: #fff;
+    font-family: var(--lci-font);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 26px;
+    text-align: center;
+    pointer-events: none;
+}
+
+.lci-card.is-on .lci-place {
+    background: var(--lci-red);
+    box-shadow: 0 2px 8px rgba(200, 16, 46, 0.4);
 }
 
 .lci-card img {
@@ -196,8 +221,22 @@ html, body {
 }
 
 .lci-card.is-on small {
-    color: var(--lci-ok);
+    color: var(--lci-red);
     font-weight: 600;
+}
+
+.lci-sub {
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.lci-sub--debt,
+.lci-card.has-debt .lci-sub--debt {
+    color: #b45309;
+    background: #fef3c7;
+    padding: 0.05em 0.35em;
+    border-radius: 4px;
+    font-weight: 800;
 }
 
 .lci-empty {
@@ -352,6 +391,48 @@ html, body {
     color: var(--lci-red);
 }
 
+.lci-btn--primary {
+    background: var(--lci-red);
+    border-color: var(--lci-red);
+    color: #fff;
+    font-weight: 700;
+}
+
+.lci-btn--lg {
+    min-height: 56px;
+    padding: 16px 20px;
+    font-size: 1.15rem;
+    font-family: var(--lci-font);
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    width: 100%;
+    border-radius: 14px;
+}
+
+.lci-modal-card--confirm {
+    gap: 16px;
+    padding: 28px 22px 22px;
+}
+
+.lci-confirm-text {
+    margin: 0;
+    text-align: center;
+    font-size: 1.15rem;
+    line-height: 1.4;
+    color: var(--lci-text);
+}
+
+.lci-confirm-text strong {
+    color: var(--lci-red);
+}
+
+.lci-confirm-actions {
+    display: grid;
+    gap: 10px;
+    width: 100%;
+    margin-top: 4px;
+}
+
 /* Athlete detail (results / ranks) */
 .lci-list {
     display: grid;
@@ -474,6 +555,89 @@ html, body {
     font-weight: 700;
 }
 
+.lci-rating-note {
+    margin: 0 0 8px;
+    color: var(--lci-muted);
+    font-size: 0.95rem;
+}
+
+.lci-rating-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.lci-rating-row {
+    display: grid;
+    grid-template-columns: 44px 52px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px 10px 12px;
+    background: var(--lci-surface);
+    border: 1px solid var(--lci-border);
+    border-radius: 14px;
+}
+
+.lci-rating-row.is-group {
+    border-color: rgba(200, 16, 46, 0.28);
+}
+
+.lci-rating-place {
+    font-family: var(--lci-font);
+    font-size: 1.25rem;
+    font-weight: 700;
+    text-align: center;
+    color: var(--lci-red);
+}
+
+.lci-rating-ava {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #e8e9ed;
+}
+
+.lci-rating-meta {
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+}
+
+.lci-rating-meta strong {
+    font-size: 1rem;
+    line-height: 1.25;
+}
+
+.lci-rating-meta small {
+    color: var(--lci-muted);
+    font-size: 0.85rem;
+}
+
+.lci-rating-meta small:empty {
+    display: none;
+}
+
+.lci-rating-points {
+    font-family: var(--lci-font);
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--lci-red);
+    line-height: 1;
+    text-align: right;
+    min-width: 2.2em;
+    text-shadow: 0 1px 0 rgba(200, 16, 46, 0.12);
+}
+
+@media (max-width: 720px) {
+    .lci-tabs {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
 @media (min-width: 900px) {
     .lci-grid {
         grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
@@ -481,5 +645,9 @@ html, body {
     .lci-card img {
         width: 96px;
         height: 96px;
+    }
+    .lci-tab {
+        font-size: 0.95rem;
+        padding: 14px 10px;
     }
 }

@@ -249,3 +249,204 @@
 .admin-diag-footer a {
     color: var(--red-bright);
 }
+
+.admin-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.admin-tab {
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.9rem;
+}
+
+.admin-tab.is-active {
+    border-color: var(--red);
+    background: rgba(200, 16, 46, 0.1);
+    color: var(--red-bright);
+    font-weight: 600;
+}
+
+.admin-mk-toolbar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    align-items: end;
+    margin-bottom: 12px;
+}
+
+.admin-mk-toolbar label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 0.88rem;
+}
+
+.admin-mk-toolbar select,
+.admin-mk-toolbar input[type="date"],
+.admin-mk-toolbar input[type="number"],
+.admin-mk-pay,
+.admin-mk-search {
+    padding: 10px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 0.95rem;
+    min-height: 42px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.admin-mk-toolbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.admin-mk-journal {
+    display: grid;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.admin-mk-row {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+}
+
+.admin-mk-row.is-ready {
+    border-color: rgba(34, 140, 72, 0.35);
+    background: rgba(34, 140, 72, 0.06);
+}
+
+.admin-mk-row.is-need {
+    border-color: rgba(200, 140, 20, 0.45);
+    background: rgba(200, 140, 20, 0.08);
+}
+
+.admin-mk-row.is-bad {
+    border-color: rgba(200, 16, 46, 0.35);
+    background: rgba(200, 16, 46, 0.06);
+}
+
+.admin-mk-row.is-done {
+    opacity: 0.72;
+}
+
+.admin-mk-row-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: baseline;
+    justify-content: space-between;
+}
+
+.admin-mk-row-msg {
+    font-size: 0.88rem;
+    color: var(--text-muted);
+}
+
+.admin-mk-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: end;
+}
+
+.admin-mk-pay-wrap,
+.admin-mk-bind-wrap {
+    display: grid;
+    gap: 4px;
+    flex: 1 1 200px;
+    min-width: 180px;
+}
+
+.admin-mk-id-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.admin-mk-id-input {
+    flex: 1 1 140px;
+    min-width: 120px;
+    min-height: 42px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 0.95rem;
+}
+
+.admin-mk-pay-wrap span,
+.admin-mk-bind-wrap span {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+.admin-mk-candidates {
+    display: grid;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.admin-mk-cand {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border: 1px solid rgba(200, 140, 20, 0.35);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.5);
+}
+
+.admin-mk-suggest {
+    display: grid;
+    gap: 2px;
+    margin-top: 4px;
+    max-height: 180px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    padding: 4px;
+}
+
+.admin-mk-suggest[hidden] {
+    display: none !important;
+}
+
+.admin-mk-suggest button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.9rem;
+}
+
+.admin-mk-suggest button:hover,
+.admin-mk-suggest button:focus {
+    background: rgba(34, 140, 72, 0.12);
+    outline: none;
+}

@@ -15,12 +15,19 @@
  *
  * payload JSON:
  * {
- *   secret, action: "preview"|"export",
+ *   secret, action: "preview"|"export"|"snapshot"|"subs_status"|"day_marks",
  *   date: "YYYY-MM-DD",
  *   athletes: [{ name }],
  *   families: [["Имя1","Имя2"], ...],
- *   marks: [{ name, mark }]   // только для export
+ *   marks: [{ name, mark }],   // только для export
+ *   limitDays: 60              // snapshot / subs_status
  * }
+ * subs_status — быстрый импорт абонементов; snapshot читает лист пакетом.
+ * day_marks — все непустые отметки за дату (для админ-заноса в МойКласс).
+ * export/preview — пакетное чтение/запись (без getRange по одной ячейке).
+ *
+ * После правок: вставьте код в Apps Script таблицы и сделайте
+ * «Управление развёртываниями» → Изменить → Новая версия.
  */
 
 var SECRET = 'CHANGE_ME';
@@ -45,6 +52,15 @@ function doPost(e) {
     }
     if (action === 'export') {
       return jsonOut_(handleExport_(body));
+    }
+    if (action === 'snapshot') {
+      return jsonOut_(handleSnapshot_(body));
+    }
+    if (action === 'subs_status') {
+      return jsonOut_(handleSubsStatus_(body));
+    }
+    if (action === 'day_marks') {
+      return jsonOut_(handleDayMarks_(body));
     }
     return jsonOut_({ ok: false, message: 'Неизвестное действие: ' + action });
   } catch (err) {
@@ -75,8 +91,22 @@ function handlePreview_(body) {
   var nameMap = buildNameRowMap_(sheet);
   var familyMap = buildFamilyMap_(body.families || []);
   var athletes = Array.isArray(body.athletes) ? body.athletes : [];
-  var results = [];
+  var lastRow = Math.max(sheet.getLastRow(), DATA_START_ROW);
 
+  // Пачка: колонка даты + блок абонементов справа — без getRange по одной ячейке
+  var dayMarks = createdCol
+    ? null
+    : sheet.getRange(DATA_START_ROW, dateCol, lastRow, dateCol).getDisplayValues();
+  var scanAfterCol = createdCol ? (dateCol - 1) : dateCol;
+  var scanStart = scanAfterCol + 1;
+  var lastCol = sheet.getLastColumn();
+  var scanEnd = Math.min(scanAfterCol + SCAN_RIGHT, lastCol);
+  var scanGrid = null;
+  if (scanStart <= lastCol && scanEnd >= scanStart) {
+    scanGrid = sheet.getRange(DATA_START_ROW, scanStart, lastRow, scanEnd).getDisplayValues();
+  }
+
+  var results = [];
   for (var i = 0; i < athletes.length; i++) {
     var name = String(athletes[i].name || '').trim();
     var key = normalizeName_(name);
@@ -92,7 +122,11 @@ function handlePreview_(body) {
       continue;
     }
 
-    var existing = createdCol ? '' : String(sheet.getRange(row, dateCol).getDisplayValue() || '').trim();
+    var rowIdx = row - DATA_START_ROW;
+    var existing = '';
+    if (!createdCol && dayMarks && rowIdx >= 0 && rowIdx < dayMarks.length) {
+      existing = String(dayMarks[rowIdx][0] || '').trim();
+    }
     if (existing) {
       results.push({
         name: name,
@@ -105,9 +139,7 @@ function handlePreview_(body) {
     }
 
     var scanRows = [row].concat(siblingRows_(key, familyMap, nameMap));
-    // Если колонки даты ещё нет, она встанет в J — сканируем начиная с текущей J.
-    var scanAfterCol = createdCol ? (dateCol - 1) : dateCol;
-    var sub = findLatestSubscription_(sheet, scanRows, scanAfterCol);
+    var sub = findLatestSubscriptionFromGrid_(scanGrid, scanRows, scanStart);
     if (sub && sub.n < sub.m) {
       var next = formatSubMark_(sub.n + 1, sub.m, sub.amount);
       results.push({
@@ -147,15 +179,23 @@ function handlePreview_(body) {
   };
 }
 
+/**
+ * Запись пачкой: один read колонки + один setValues / setBackgrounds.
+ */
 function handleExport_(body) {
   var sheet = getSheet_();
   var dateLabel = isoToDateLabel_(body.date);
   var dateCol = ensureDateColumn_(sheet, dateLabel);
   var nameMap = buildNameRowMap_(sheet);
   var marks = Array.isArray(body.marks) ? body.marks : [];
+  var lastRow = Math.max(sheet.getLastRow(), DATA_START_ROW);
+  var colRange = sheet.getRange(DATA_START_ROW, dateCol, lastRow, dateCol);
+  var colValues = colRange.getDisplayValues();
+  var colBgs = colRange.getBackgrounds();
   var results = [];
   var written = 0;
   var skipped = 0;
+  var dirty = false;
 
   for (var i = 0; i < marks.length; i++) {
     var name = String(marks[i].name || '').trim();
@@ -172,7 +212,13 @@ function handleExport_(body) {
       skipped++;
       continue;
     }
-    var existing = String(sheet.getRange(row, dateCol).getDisplayValue() || '').trim();
+    var idx = row - DATA_START_ROW;
+    if (idx < 0 || idx >= colValues.length) {
+      results.push({ name: name, status: 'not_found', mark: mark, message: 'Строка вне листа' });
+      skipped++;
+      continue;
+    }
+    var existing = String(colValues[idx][0] || '').trim();
     if (existing) {
       results.push({
         name: name,
@@ -183,9 +229,17 @@ function handleExport_(body) {
       skipped++;
       continue;
     }
-    sheet.getRange(row, dateCol).setValue(mark);
+    colValues[idx][0] = mark;
+    // Долг «Д» — жёлтым, как в ручной ведомости
+    colBgs[idx][0] = isDebtMark_(mark) ? '#FFFF00' : null;
     results.push({ name: name, status: 'written', mark: mark, message: 'OK' });
     written++;
+    dirty = true;
+  }
+
+  if (dirty) {
+    colRange.setValues(colValues);
+    colRange.setBackgrounds(colBgs);
   }
 
   updateChildrenCount_(sheet, dateCol);
@@ -200,6 +254,240 @@ function handleExport_(body) {
     skipped: skipped,
     results: results
   };
+}
+
+/**
+ * Все непустые отметки за выбранную дату (админ → МойКласс).
+ */
+function handleDayMarks_(body) {
+  var sheet = getSheet_();
+  var dateIso = String(body.date || '').trim();
+  var dateLabel = isoToDateLabel_(dateIso);
+  var dateCol = findDateColumn_(sheet, dateLabel);
+  if (!dateCol) {
+    return {
+      ok: true,
+      message: 'Нет колонки даты ' + dateLabel,
+      date: dateIso,
+      dateLabel: dateLabel,
+      dateCol: 0,
+      results: []
+    };
+  }
+  var lastRow = Math.max(sheet.getLastRow(), DATA_START_ROW);
+  var names = sheet.getRange(DATA_START_ROW, NAME_COL, lastRow, NAME_COL).getDisplayValues();
+  var marks = sheet.getRange(DATA_START_ROW, dateCol, lastRow, dateCol).getDisplayValues();
+  var results = [];
+  for (var i = 0; i < names.length; i++) {
+    var name = String(names[i][0] || '').trim();
+    var mark = String(marks[i][0] || '').trim();
+    if (!name || !mark) continue;
+    var debt = isDebtMark_(mark);
+    var sub = parseSubscription_(mark);
+    var amount = '';
+    if (sub && sub.amount) amount = String(sub.amount);
+    else if (/^\d+$/.test(mark)) amount = mark;
+    results.push({
+      name: name,
+      mark: mark,
+      isDebt: debt,
+      isSub: !!sub,
+      amount: amount,
+      used: sub ? sub.n : 0,
+      total: sub ? sub.m : 0
+    });
+  }
+  return {
+    ok: true,
+    message: 'Отметок за ' + dateLabel + ': ' + results.length,
+    date: dateIso,
+    dateLabel: dateLabel,
+    dateCol: dateCol,
+    results: results
+  };
+}
+
+/**
+ * Быстрый статус абонементов для импорта на сервер (без days[]).
+ * Один пакетный read листа — не таймаутит.
+ */
+function handleSubsStatus_(body) {
+  var pack = readAttendanceGrid_(body);
+  var athletes = [];
+  for (var r = 0; r < pack.rowCount; r++) {
+    var name = String(pack.names[r] || '').trim();
+    if (!name) continue;
+    var summary = summarizeAthleteRow_(pack, r, false);
+    athletes.push({
+      name: name,
+      hasOpenDebt: summary.hasOpenDebt,
+      lastMark: summary.lastMark,
+      lastPaymentMark: summary.lastPaymentMark
+    });
+  }
+  return {
+    ok: true,
+    message: 'Subs status: ' + athletes.length + ' строк, ' + pack.dateCols.length + ' дат',
+    limitDays: pack.limitDays,
+    athletes: athletes
+  };
+}
+
+/**
+ * Снимок ведомости: имена + последние N колонок дат (пакетное чтение).
+ */
+function handleSnapshot_(body) {
+  var pack = readAttendanceGrid_(body);
+  var athletes = [];
+  for (var r = 0; r < pack.rowCount; r++) {
+    var name = String(pack.names[r] || '').trim();
+    if (!name) continue;
+    var summary = summarizeAthleteRow_(pack, r, true);
+    athletes.push({
+      name: name,
+      hasOpenDebt: summary.hasOpenDebt,
+      lastMark: summary.lastMark,
+      lastPaymentMark: summary.lastPaymentMark,
+      days: summary.days
+    });
+  }
+  return {
+    ok: true,
+    message: 'Snapshot: ' + athletes.length + ' строк, ' + pack.dateCols.length + ' дат',
+    limitDays: pack.limitDays,
+    athletes: athletes
+  };
+}
+
+/**
+ * Пакетно читает имена + блок дат. Не вызывать getRange по одной ячейке.
+ */
+function readAttendanceGrid_(body) {
+  var sheet = getSheet_();
+  var limitDays = parseInt(body.limitDays, 10);
+  if (!(limitDays > 0)) limitDays = 60;
+  if (limitDays > 120) limitDays = 120;
+
+  var lastCol = Math.max(sheet.getLastColumn(), FIRST_DATE_COL);
+  var lastRow = Math.max(sheet.getLastRow(), DATA_START_ROW);
+  var header = sheet.getRange(HEADER_ROW, FIRST_DATE_COL, HEADER_ROW, lastCol).getDisplayValues()[0];
+  var dateCols = [];
+  for (var c = 0; c < header.length; c++) {
+    var label = String(header[c] || '').trim();
+    if (!label) continue;
+    var iso = dateLabelToIso_(label);
+    if (!iso) continue;
+    dateCols.push({
+      idx: c,
+      col: FIRST_DATE_COL + c,
+      label: label,
+      date: iso
+    });
+  }
+  dateCols.sort(function (a, b) {
+    if (a.date < b.date) return 1;
+    if (a.date > b.date) return -1;
+    return 0;
+  });
+  if (dateCols.length > limitDays) {
+    dateCols = dateCols.slice(0, limitDays);
+  }
+
+  var names = sheet.getRange(DATA_START_ROW, NAME_COL, lastRow, NAME_COL).getDisplayValues();
+  var nameList = [];
+  for (var n = 0; n < names.length; n++) {
+    nameList.push(String(names[n][0] || ''));
+  }
+
+  // Один прямоугольник: все строки × все колонки дат
+  var grid = sheet.getRange(DATA_START_ROW, FIRST_DATE_COL, lastRow, lastCol).getDisplayValues();
+
+  return {
+    limitDays: limitDays,
+    lastCol: lastCol,
+    dateCols: dateCols,
+    names: nameList,
+    grid: grid,
+    rowCount: nameList.length,
+    scanWidth: Math.min(lastCol, FIRST_DATE_COL + SCAN_RIGHT) - FIRST_DATE_COL + 1
+  };
+}
+
+function summarizeAthleteRow_(pack, rowIdx, withDays) {
+  var days = [];
+  var hasOpenDebt = false;
+  var lastMark = '';
+  var lastPaymentMark = '';
+  var lastMarkDate = '';
+  var rowVals = pack.grid[rowIdx] || [];
+
+  for (var d = 0; d < pack.dateCols.length; d++) {
+    var dc = pack.dateCols[d];
+    var mark = String(rowVals[dc.idx] || '').trim();
+    if (!mark) continue;
+    var debt = isDebtMark_(mark);
+    var sub = parseSubscription_(mark);
+    var amount = '';
+    if (sub && sub.amount) amount = String(sub.amount);
+    else if (/^\d+$/.test(mark)) amount = mark;
+
+    if (withDays) {
+      days.push({
+        date: dc.date,
+        label: dc.label,
+        mark: mark,
+        isDebt: debt,
+        isSub: !!sub,
+        amount: amount
+      });
+    }
+
+    if (debt) hasOpenDebt = true;
+    if (!lastMarkDate || dc.date > lastMarkDate) {
+      lastMarkDate = dc.date;
+      lastMark = mark;
+    }
+    if (!debt && (sub || /^\d+$/.test(mark))) {
+      if (!lastPaymentMark || dc.date >= lastMarkDate) {
+        lastPaymentMark = mark;
+      }
+    }
+  }
+
+  if (!hasOpenDebt) {
+    var scanW = Math.min(rowVals.length, pack.scanWidth || rowVals.length);
+    for (var s = 0; s < scanW; s++) {
+      if (isDebtMark_(rowVals[s])) {
+        hasOpenDebt = true;
+        break;
+      }
+    }
+  }
+
+  return {
+    hasOpenDebt: hasOpenDebt,
+    lastMark: lastMark,
+    lastPaymentMark: lastPaymentMark,
+    days: days
+  };
+}
+
+function dateLabelToIso_(label) {
+  var s = String(label || '').trim();
+  var m = s.match(/^(\d{1,2})\s+(\d{1,2})$/);
+  if (!m) return '';
+  var day = parseInt(m[1], 10);
+  var month = parseInt(m[2], 10);
+  if (!(day >= 1 && day <= 31 && month >= 1 && month <= 12)) return '';
+  var now = new Date();
+  var year = now.getFullYear();
+  // Если месяц из будущего относительно «сейчас» — прошлый год (учебный сезон)
+  if (month > (now.getMonth() + 1) + 1) {
+    year = year - 1;
+  }
+  var mm = month < 10 ? '0' + month : String(month);
+  var dd = day < 10 ? '0' + day : String(day);
+  return year + '-' + mm + '-' + dd;
 }
 
 function getSheet_() {
@@ -315,13 +603,36 @@ function findLatestSubscription_(sheet, rows, dateCol) {
   var lastCol = sheet.getLastColumn();
   if (startCol > lastCol) return null;
   endCol = Math.min(endCol, lastCol);
+  if (!rows || !rows.length) return null;
 
+  var minRow = rows[0];
+  var maxRow = rows[0];
+  for (var r0 = 1; r0 < rows.length; r0++) {
+    if (rows[r0] < minRow) minRow = rows[r0];
+    if (rows[r0] > maxRow) maxRow = rows[r0];
+  }
+  var grid = sheet.getRange(minRow, startCol, maxRow, endCol).getDisplayValues();
+  return findLatestSubscriptionFromGrid_(grid, rows, startCol, minRow);
+}
+
+/**
+ * Ищет абонемент в уже прочитанной сетке (без доп. getRange).
+ * @param {Array} grid — getDisplayValues() от startCol
+ * @param {Array} rows — абсолютные номера строк листа
+ * @param {number} startCol — первая колонка сетки на листе
+ * @param {number=} gridStartRow — строка листа, соответствующая grid[0] (по умолчанию DATA_START_ROW)
+ */
+function findLatestSubscriptionFromGrid_(grid, rows, startCol, gridStartRow) {
+  if (!grid || !rows || !rows.length) return null;
+  var baseRow = gridStartRow || DATA_START_ROW;
   var best = null;
   var bestCol = 999999;
 
   for (var r = 0; r < rows.length; r++) {
     var row = rows[r];
-    var values = sheet.getRange(row, startCol, row, endCol).getDisplayValues()[0];
+    var idx = row - baseRow;
+    if (idx < 0 || idx >= grid.length) continue;
+    var values = grid[idx] || [];
     for (var i = 0; i < values.length; i++) {
       var parsed = parseSubscription_(values[i]);
       if (!parsed) continue;
@@ -350,9 +661,15 @@ function parseSubscription_(raw) {
 
 function formatSubMark_(n, m, amount) {
   var base = String(n) + '/' + String(m);
-  // Сумма только на первой отметке абонемента (1/8 4600 → дальше 2/8, 3/8…)
+  // Сумма = день оплаты: 1/8 4600. Дальше только счётчик: 2/8, 3/8… (без суммы)
   if (amount && Number(n) === 1) return base + ' ' + String(amount);
   return base;
+}
+
+function isDebtMark_(mark) {
+  var s = String(mark || '').trim().toUpperCase();
+  // «Д» / «D» / «Долг»
+  return s === 'Д' || s === 'D' || s === 'ДОЛГ';
 }
 
 function updateChildrenCount_(sheet, dateCol) {

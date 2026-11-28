@@ -541,14 +541,13 @@ function legion_diagnostics_run() {
     $mysqlReport = legion_diagnostics_check_mysql();
     $checks[] = array('group' => 'MySQL', 'items' => $mysqlReport['items']);
 
-    $rotationPath = $root . '/api/rotation_config.php';
     $checks[] = array(
-        'group' => 'Ротация элиты',
+        'group' => 'Элита группы',
         'items' => array(
             array(
-                'name' => 'api/rotation_config.php',
-                'status' => is_file($rotationPath) ? 'ok' : 'warn',
-                'detail' => is_file($rotationPath) ? 'настроен' : 'не найден — ручная ротация не работает',
+                'name' => 'Режим элиты',
+                'status' => 'ok',
+                'detail' => 'живой топ-10 по баллам (месячная ротация отключена)',
             ),
         ),
     );

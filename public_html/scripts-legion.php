@@ -7,3 +7,5 @@ $legionVer = legion_asset_version();
 <script src="/js/legion-config.js?v=<?php echo (int)$legionVer; ?>" defer></script>
 <script src="/js/legion-core.js?v=<?php echo (int)$legionVer; ?>" defer></script>
 <script src="/js/legion-ui.js?v=<?php echo (int)$legionVer; ?>" defer></script>
+<script src="/js/legion-pilot-photos.js?v=<?php echo (int)$legionVer; ?>" defer></script>
+<script src="/js/legion-athlete-print.js?v=<?php echo (int)$legionVer; ?>" defer></script>

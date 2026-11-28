@@ -2,7 +2,7 @@
 /**
  * Навигация сайта (две строки на публичных страницах).
  *
- * $legionNavActive — club | coach | training | rating-info | about | game | events | diagnostics | admin
+ * $legionNavActive — club | coach | training | rating-info | about | game | diagnostics | admin
  * $legionNavCoachSlug — slug текущей группы
  * $legionNavExtraLinks — доп. ссылки (диагностика)
  * $legionNavMode — site | admin | diagnostics
@@ -105,34 +105,105 @@ if ($legionNavCoachSlug !== '') {
 <?php else: ?>
     <div class="legion-site-nav__primary">
         <?php legion_site_nav_link('/', 'Общий рейтинг', $legionNavActive === 'club'); ?>
+        <?php
+        $coachesMenuActive = ($legionNavActive === 'coach');
+        $showTrainingTab = (
+            $legionNavCoachSlug !== ''
+            && isset($coaches[$legionNavCoachSlug])
+            && ($legionNavActive === 'coach' || $legionNavActive === 'training')
+        );
+        ?>
+        <button type="button"
+                class="legion-site-nav__link legion-site-nav__btn legion-site-nav__coaches-toggle<?php echo $coachesMenuActive ? ' is-active' : ''; ?>"
+                id="legion-coaches-toggle"
+                aria-expanded="false"
+                aria-controls="legion-coaches-drawer">
+            Тренеры
+            <span class="legion-site-nav__coaches-chevron" aria-hidden="true"></span>
+        </button>
+        <?php if ($showTrainingTab): ?>
+            <?php
+            legion_site_nav_link(
+                '/' . rawurlencode($legionNavCoachSlug) . '/training.php',
+                'Режим Тренировка',
+                $legionNavActive === 'training'
+            );
+            ?>
+        <?php endif; ?>
         <?php legion_site_nav_link($ratingInfoHref, 'О системе рейтинга', $legionNavActive === 'rating-info'); ?>
         <?php legion_site_nav_link_badge('/game/', 'Игра', 'beta', $legionNavActive === 'game'); ?>
         <?php legion_site_nav_link($aboutHref, 'О нас', $legionNavActive === 'about'); ?>
-        <?php legion_site_nav_disabled('События'); ?>
     </div>
-    <div class="legion-site-nav__coaches">
-        <div class="legion-site-nav__coaches-label">Тренеры</div>
+    <div class="legion-site-nav__coaches" id="legion-coaches-drawer" hidden role="region" aria-label="Тренеры">
+        <div class="legion-site-nav__coaches-head">
+            <div class="legion-site-nav__coaches-label">Тренеры</div>
+            <button type="button" class="legion-site-nav__coaches-close" id="legion-coaches-close" aria-label="Закрыть">×</button>
+        </div>
         <div class="legion-site-nav__coaches-grid">
             <?php foreach ($coaches as $slug => $coach): ?>
                 <?php
                 legion_site_nav_coach_tile(
                     '/' . rawurlencode($slug) . '/',
-                    legion_coach_nav_icon(),
+                    legion_coach_nav_icon($slug),
                     $coach['name'],
                     $legionNavActive === 'coach' && $slug === $legionNavCoachSlug
                 );
                 ?>
             <?php endforeach; ?>
-            <?php if ($legionNavCoachSlug !== '' && isset($coaches[$legionNavCoachSlug])): ?>
-                <a href="/<?php echo htmlspecialchars($legionNavCoachSlug, ENT_QUOTES, 'UTF-8'); ?>/training.php"
-                   class="legion-site-nav__coach-tile legion-site-nav__coach-tile--training<?php echo $legionNavActive === 'training' ? ' is-active' : ''; ?>"
-                   title="Режим тренировки"
-                   <?php echo $legionNavActive === 'training' ? 'aria-current="page"' : ''; ?>>
-                    <span class="legion-site-nav__coach-icon" aria-hidden="true">📝</span>
-                    <span class="legion-site-nav__coach-name">Тренировка</span>
-                </a>
-            <?php endif; ?>
         </div>
     </div>
+    <script>
+    (function () {
+        var toggle = document.getElementById('legion-coaches-toggle');
+        var drawer = document.getElementById('legion-coaches-drawer');
+        var closeBtn = document.getElementById('legion-coaches-close');
+        if (!toggle || !drawer) return;
+        var nav = toggle.closest('.legion-site-nav');
+        var closing = false;
+
+        function setOpen(open) {
+            if (open) {
+                closing = false;
+                drawer.hidden = false;
+                toggle.setAttribute('aria-expanded', 'true');
+                if (nav) nav.classList.add('is-coaches-open');
+                requestAnimationFrame(function () {
+                    requestAnimationFrame(function () {
+                        drawer.classList.add('is-open');
+                    });
+                });
+                return;
+            }
+            if (drawer.hidden || closing) return;
+            closing = true;
+            drawer.classList.remove('is-open');
+            toggle.setAttribute('aria-expanded', 'false');
+            if (nav) nav.classList.remove('is-coaches-open');
+            var done = false;
+            function finish() {
+                if (done) return;
+                done = true;
+                closing = false;
+                drawer.hidden = true;
+                drawer.removeEventListener('transitionend', finish);
+            }
+            drawer.addEventListener('transitionend', finish);
+            setTimeout(finish, 340);
+        }
+
+        toggle.addEventListener('click', function () {
+            setOpen(drawer.hidden || !drawer.classList.contains('is-open'));
+        });
+        closeBtn && closeBtn.addEventListener('click', function () { setOpen(false); });
+        document.addEventListener('click', function (e) {
+            if (drawer.hidden) return;
+            if (nav && nav.contains(e.target)) return;
+            setOpen(false);
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && !drawer.hidden) setOpen(false);
+        });
+    })();
+    </script>
 <?php endif; ?>
 </nav>

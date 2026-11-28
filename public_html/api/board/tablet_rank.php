@@ -35,6 +35,8 @@ try {
         'success' => true,
         'updatedAt' => isset($data['updatedAt']) ? $data['updatedAt'] : '',
         'rankMarks' => isset($data['lastRankMarks']) ? $data['lastRankMarks'] : array(),
+        'persist' => isset($data['persist']) ? $data['persist'] : 'point-upsert',
+        'athleteId' => isset($data['athleteId']) ? (int) $data['athleteId'] : 0,
         'state' => legion_board_build_public_state($coach),
     ), JSON_UNESCAPED_UNICODE);
 } catch (InvalidArgumentException $e) {
